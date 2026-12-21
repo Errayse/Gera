@@ -1,0 +1,1042 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SceneSpec",
+  "description": "Declarative 3D/2D scene specification (`*.scene.json` / `*.scene.ron`).",
+  "type": "object",
+  "properties": {
+    "ambient_light": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AmbientLightSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cameras": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CameraSpec"
+      }
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "entities": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/EntitySpec"
+      }
+    },
+    "gravity": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "items": {
+        "type": "number",
+        "format": "float"
+      },
+      "maxItems": 3,
+      "minItems": 3
+    },
+    "lights": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/LightSpec"
+      }
+    },
+    "mechanics": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MechanicSpec"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "default": "0.1"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name"
+  ],
+  "$defs": {
+    "ActionSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "move"
+            },
+            "target": {
+              "type": "string"
+            },
+            "velocity": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target",
+            "velocity"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "impulse": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "kind": {
+              "type": "string",
+              "const": "apply_impulse"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target",
+            "impulse"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "set_component"
+            },
+            "target": {
+              "type": "string"
+            },
+            "value": true
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target",
+            "component",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "entity": {
+              "$ref": "#/$defs/EntitySpec"
+            },
+            "kind": {
+              "type": "string",
+              "const": "spawn"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "entity"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "despawn"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "emit_event"
+            },
+            "name": {
+              "type": "string"
+            },
+            "payload": {
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ]
+        }
+      ]
+    },
+    "AlignSpec": {
+      "type": "string",
+      "enum": [
+        "center",
+        "min_x",
+        "max_x",
+        "min_z",
+        "max_z",
+        "top",
+        "bottom"
+      ]
+    },
+    "AmbientLightSpec": {
+      "type": "object",
+      "properties": {
+        "brightness": {
+          "type": "number",
+          "format": "float"
+        },
+        "color": {
+          "type": "array",
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "brightness"
+      ]
+    },
+    "CameraSpec": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "default": true
+        },
+        "fov_deg": {
+          "type": "number",
+          "format": "float",
+          "default": 60.0
+        },
+        "look_at": {
+          "$ref": "#/$defs/CameraTarget"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "position",
+        "look_at"
+      ]
+    },
+    "CameraTarget": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        {
+          "description": "Semantic selector pointing to target entity (e.g. `\"@player\"`).",
+          "type": "string"
+        }
+      ]
+    },
+    "ColliderSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "auto"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "shape"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "const": "box"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "shape",
+            "size"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "radius": {
+              "type": "number",
+              "format": "float"
+            },
+            "shape": {
+              "type": "string",
+              "const": "sphere"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "shape",
+            "radius"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "length": {
+              "type": "number",
+              "format": "float"
+            },
+            "radius": {
+              "type": "number",
+              "format": "float"
+            },
+            "shape": {
+              "type": "string",
+              "const": "capsule"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "shape",
+            "radius",
+            "length"
+          ]
+        }
+      ]
+    },
+    "EntitySpec": {
+      "description": "Single semantic entity in a Gera scene.",
+      "type": "object",
+      "properties": {
+        "collider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColliderSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "components": {
+          "description": "Extensible custom gameplay components addressable via `has:<component>`.",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaterialSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mesh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Unique entity identifier without leading `@`. Referenced via `@<name>`.",
+          "type": "string"
+        },
+        "net": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetEntitySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaceSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tags": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "transform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransformSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "LightKind": {
+      "type": "string",
+      "enum": [
+        "directional",
+        "point",
+        "spot"
+      ]
+    },
+    "LightSpec": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "direction": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "intensity": {
+          "type": "number",
+          "format": "float"
+        },
+        "kind": {
+          "$ref": "#/$defs/LightKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shadows": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "intensity"
+      ]
+    },
+    "MaterialSpec": {
+      "type": "object",
+      "properties": {
+        "base_color": {
+          "type": "array",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "emissive": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "metallic": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "roughness": {
+          "type": "number",
+          "format": "float",
+          "default": 0.5
+        }
+      },
+      "additionalProperties": false
+    },
+    "MechanicSpec": {
+      "description": "Declarative gameplay mechanic: trigger -> list of actions.",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionSpec"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSpec"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "trigger",
+        "actions"
+      ]
+    },
+    "MeshSpec": {
+      "description": "Visual mesh specification: procedural primitive, Sculta procedural model, or glTF asset.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "box"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "size"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sphere"
+            },
+            "radius": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "radius"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "number",
+              "format": "float"
+            },
+            "kind": {
+              "type": "string",
+              "const": "cylinder"
+            },
+            "radius": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "radius",
+            "height"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "capsule"
+            },
+            "length": {
+              "type": "number",
+              "format": "float"
+            },
+            "radius": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "radius",
+            "length"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "plane"
+            },
+            "size": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "size"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "description": "Sculta asset URI starting with `sculta:`, e.g. `sculta:assets/hero.sculta`.",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "sculta"
+            },
+            "lod": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "default": null,
+              "maximum": 255,
+              "minimum": 0
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "format": "float"
+              },
+              "default": {}
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "asset"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gltf"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "path"
+          ]
+        }
+      ]
+    },
+    "NetAuthority": {
+      "type": "string",
+      "enum": [
+        "server",
+        "client_predicted",
+        "local_only"
+      ]
+    },
+    "NetEntitySpec": {
+      "description": "Declarative networking annotation on an entity (maps to `gera-net` / `bevy_replicon`).",
+      "type": "object",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/NetAuthority"
+        },
+        "interpolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetInterpolation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sync": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NetSyncField"
+          }
+        },
+        "tick_rate_hz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "default": null,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sync",
+        "authority"
+      ]
+    },
+    "NetInterpolation": {
+      "type": "string",
+      "enum": [
+        "none",
+        "linear",
+        "hermite"
+      ]
+    },
+    "NetSyncField": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "transform",
+            "velocity",
+            "state"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "custom": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "custom"
+          ]
+        }
+      ]
+    },
+    "PlaceSpec": {
+      "description": "Relational placement so AI agents avoid floating or intersecting objects.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/AlignSpec",
+          "default": "center"
+        },
+        "offset": {
+          "type": "array",
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "on": {
+          "description": "Target entity reference (e.g. `\"@floor\"`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "on"
+      ]
+    },
+    "TransformSpec": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "array",
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "rotation_deg": {
+          "type": "array",
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "scale": {
+          "type": "array",
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false
+    },
+    "TriggerSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "on_tick"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "on_input"
+            },
+            "selector": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "on_contact"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "on_near"
+            },
+            "radius": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "radius"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TestSpec",
+  "description": "Declarative deterministic headless test specification (`*.test.json` / `*.test.ron`).",
+  "type": "object",
+  "properties": {
+    "asserts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TestAssertSpec"
+      }
+    },
+    "fixed_hz": {
+      "type": "integer",
+      "format": "uint16",
+      "default": 60,
+      "maximum": 65535,
+      "minimum": 0
+    },
+    "inputs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TestInputSpec"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "net_clients": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint8",
+      "default": null,
+      "maximum": 255,
+      "minimum": 0
+    },
+    "scene": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "default": "0.1"
+    },
+    "seed": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "ticks": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "scene",
+    "ticks",
+    "asserts"
+  ],
+  "$defs": {
+    "TestAssertSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "entity_exists"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "entity_count"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector",
+            "expected"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "kind": {
+              "type": "string",
+              "const": "position_near"
+            },
+            "selector": {
+              "type": "string"
+            },
+            "tolerance": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector",
+            "expected",
+            "tolerance"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_floating"
+            },
+            "max_gap": {
+              "type": "number",
+              "format": "float"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector",
+            "max_gap"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "no_interpenetration"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "contact"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "expected": true,
+            "kind": {
+              "type": "string",
+              "const": "component_equals"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector",
+            "component",
+            "expected"
+          ]
+        }
+      ]
+    },
+    "TestInputSpec": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "client_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "default": null,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "pressed": {
+          "type": "boolean",
+          "default": true
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tick",
+        "action"
+      ]
+    }
+  }
+}

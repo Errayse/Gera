@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProjectSpec",
+  "description": "Top-level Gera project manifest (`project.json` / `project.ron`).",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "deterministic": {
+      "$ref": "#/$defs/DeterministicSpec",
+      "default": {
+        "fixed_hz": 60,
+        "seed": 0
+      }
+    },
+    "entry_scene": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "net": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectNetSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "scenes": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "schema_version": {
+      "type": "string",
+      "default": "0.1"
+    },
+    "sculta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScultaConfigSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "entry_scene"
+  ],
+  "$defs": {
+    "DeterministicSpec": {
+      "type": "object",
+      "properties": {
+        "fixed_hz": {
+          "type": "integer",
+          "format": "uint16",
+          "default": 60,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "seed": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "NetMode": {
+      "type": "string",
+      "enum": [
+        "singleplayer",
+        "host_client",
+        "dedicated"
+      ]
+    },
+    "ProjectNetSpec": {
+      "type": "object",
+      "properties": {
+        "max_players": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 6,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "mode": {
+          "$ref": "#/$defs/NetMode"
+        },
+        "tick_rate_hz": {
+          "type": "integer",
+          "format": "uint16",
+          "default": 20,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ]
+    },
+    "ScultaConfigSpec": {
+      "type": "object",
+      "properties": {
+        "binary": {
+          "type": "string",
+          "default": "sculta"
+        },
+        "cache_dir": {
+          "type": "string",
+          "default": ".gera-cache/sculta"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

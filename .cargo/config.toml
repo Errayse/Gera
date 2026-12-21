@@ -1,0 +1,25 @@
+# Gera fast-build configuration (Linux x86_64)
+# Mold 2.37.1 is installed on this machine and provides the fastest parallel linking for Rust/Bevy.
+
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=-fuse-ld=mold",
+]
+
+# Optional experimental nightly flags (uncomment only when using +nightly):
+# [target.x86_64-unknown-linux-gnu]
+# rustflags = [
+#     "-C", "link-arg=-fuse-ld=mold",
+#     "-Zshare-generics=y",
+#     "-Zthreads=0",
+#     "-Zcache-proc-macros",
+# ]
+#
+# Optional Cranelift dev backend (requires: rustup component add rustc-codegen-cranelift-preview --toolchain nightly):
+# [unstable]
+# codegen-backend = true
+# [profile.dev]
+# codegen-backend = "cranelift"
+# [profile.dev.package."*"]
+# codegen-backend = "llvm"

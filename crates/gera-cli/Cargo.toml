@@ -1,0 +1,20 @@
+[package]
+name = "gera-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AI-first CLI for Gera game engine: spec, validate, and schema export"
+
+[[bin]]
+name = "gera"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+gera-schema = { path = "../gera-schema" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

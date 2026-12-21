@@ -1,0 +1,161 @@
+{
+  "schema_version": "0.1",
+  "name": "minimal_arena",
+  "description": "Valid minimal 3D Gera scene with floor, relational player placement, Sculta asset, light, camera, mechanic, and net sync.",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "ambient_light": {
+    "color": [
+      0.95,
+      0.97,
+      1
+    ],
+    "brightness": 300
+  },
+  "entities": [
+    {
+      "name": "floor",
+      "tags": [
+        "ground",
+        "static"
+      ],
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation_deg": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "mesh": {
+        "kind": "plane",
+        "size": [
+          24,
+          24
+        ]
+      },
+      "material": {
+        "base_color": [
+          0.22,
+          0.25,
+          0.28,
+          1
+        ],
+        "metallic": 0,
+        "roughness": 0.85
+      },
+      "collider": {
+        "shape": "auto"
+      }
+    },
+    {
+      "name": "player",
+      "tags": [
+        "actor",
+        "controllable"
+      ],
+      "place": {
+        "on": "@floor",
+        "align": "center",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "mesh": {
+        "kind": "sculta",
+        "asset": "sculta:assets/hero.sculta",
+        "params": {
+          "height": 1.8,
+          "shoulder_width": 0.55
+        },
+        "lod": 0
+      },
+      "collider": {
+        "shape": "capsule",
+        "radius": 0.35,
+        "length": 1.1
+      },
+      "net": {
+        "sync": [
+          "transform",
+          "velocity",
+          "state"
+        ],
+        "authority": "client_predicted",
+        "interpolation": "linear",
+        "tick_rate_hz": 20
+      },
+      "components": {
+        "health": 100,
+        "speed": 5.5
+      }
+    }
+  ],
+  "lights": [
+    {
+      "name": "sun",
+      "kind": "directional",
+      "color": [
+        1,
+        0.98,
+        0.92
+      ],
+      "intensity": 12000,
+      "direction": [
+        -0.4,
+        -1,
+        -0.3
+      ],
+      "shadows": true
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main_cam",
+      "position": [
+        0,
+        6,
+        10
+      ],
+      "look_at": "@player",
+      "fov_deg": 60,
+      "active": true
+    }
+  ],
+  "mechanics": [
+    {
+      "name": "player_move_forward",
+      "enabled": true,
+      "trigger": {
+        "kind": "on_input",
+        "action": "move_forward",
+        "selector": "@player"
+      },
+      "actions": [
+        {
+          "kind": "move",
+          "target": "@player",
+          "velocity": [
+            0,
+            0,
+            -5.5
+          ]
+        }
+      ]
+    }
+  ]
+}

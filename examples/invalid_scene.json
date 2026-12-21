@@ -1,0 +1,72 @@
+{
+  "schema_version": "0.1",
+  "name": "invalid_demo",
+  "description": "Intentional errors to demonstrate Gera structured JSON diagnostics for AI agents.",
+  "entities": [
+    {
+      "name": "player",
+      "tags": [
+        "actor"
+      ],
+      "place": {
+        "on": "@nonexistent_floor",
+        "align": "center",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "mesh": {
+        "kind": "sculta",
+        "asset": "assets/missing_prefix.sculta",
+        "lod": 7
+      },
+      "net": {
+        "sync": [],
+        "authority": "server"
+      }
+    },
+    {
+      "name": "player",
+      "tags": [
+        "bad tag!"
+      ],
+      "mesh": {
+        "kind": "sphere",
+        "radius": -1
+      }
+    }
+  ],
+  "lights": [
+    {
+      "name": "broken_sun",
+      "kind": "directional",
+      "intensity": -50
+    }
+  ],
+  "cameras": [
+    {
+      "name": "cam",
+      "position": [
+        0,
+        5,
+        10
+      ],
+      "look_at": "@ghost",
+      "fov_deg": 210,
+      "active": false
+    }
+  ],
+  "mechanics": [
+    {
+      "name": "bad_selector_mech",
+      "trigger": {
+        "kind": "on_contact",
+        "a": "@player",
+        "b": "near(@player, -3.0)"
+      },
+      "actions": []
+    }
+  ]
+}
