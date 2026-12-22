@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use gera_scene::spawn_scene_headless;
 use gera_schema::{
     Diagnostic, Severity, ValidationReport, load_project_file, load_scene_file, load_test_file,
     project_json_schema, scene_json_schema, test_json_schema, validate_project, validate_scene,
@@ -16,7 +17,7 @@ use spec_docs::{SpecTopic, render_topic};
 #[command(
     name = "gera",
     version,
-    about = "Gera — AI-native game engine CLI (schema spec, fast validation, schema export)"
+    about = "Gera — AI-native game engine CLI (schema spec, fast validation, schema export, headless run)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -46,6 +47,23 @@ enum Command {
         #[arg(long, short)]
         quiet: bool,
     },
+    /// Validate a scene, run it headless for N deterministic fixed ticks, and output a snapshot
+    Run {
+        /// Path to a .json or .ron scene file
+        scene: PathBuf,
+        /// Number of deterministic fixed ticks to simulate
+        #[arg(long, default_value_t = 60)]
+        ticks: u64,
+        /// Deterministic PRNG seed
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Fixed simulation rate in Hz
+        #[arg(long, default_value_t = 60)]
+        hz: u16,
+        /// Output final WorldSnapshot as pretty JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Export Draft 2020-12 JSON Schemas (project, scene, test) to a directory
     SchemaExport {
         #[arg(long, default_value = "schemas")]
@@ -71,6 +89,13 @@ fn main() -> ExitCode {
             json,
             quiet,
         } => run_validate(&path, kind, json, quiet),
+        Command::Run {
+            scene,
+            ticks,
+            seed,
+            hz,
+            json,
+        } => run_scene(&scene, ticks, seed, hz, json),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
     }
 }
@@ -151,6 +176,72 @@ fn run_validate(path: &Path, kind: SpecKind, json: bool, quiet: bool) -> ExitCod
             ExitCode::from(2)
         }
     }
+}
+
+fn run_scene(path: &Path, ticks: u64, seed: u64, hz: u16, json: bool) -> ExitCode {
+    let scene = match load_scene_file(path) {
+        Ok(scene) => scene,
+        Err(err) => {
+            eprintln!("failed to load scene {}: {err}", path.display());
+            return ExitCode::from(2);
+        }
+    };
+
+    let report = validate_scene(&scene);
+    if !report.valid {
+        return emit_report(&report, json, false);
+    }
+
+    let (mut app, loaded) = match spawn_scene_headless(&scene, hz, seed) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("failed to initialize headless scene: {err}");
+            return ExitCode::from(2);
+        }
+    };
+
+    app.step_ticks(ticks);
+    let snapshot = app.snapshot();
+
+    if json {
+        match serde_json::to_string_pretty(&snapshot) {
+            Ok(text) => println!("{text}"),
+            Err(err) => {
+                eprintln!("failed to serialize WorldSnapshot: {err}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        println!(
+            "Scene '{}' simulated {} tick(s) @ {} Hz (elapsed {:.4}s, seed={})",
+            loaded.name,
+            snapshot.clock.tick,
+            snapshot.clock.fixed_hz,
+            snapshot.clock.elapsed_secs,
+            snapshot.seed
+        );
+        println!(
+            "Entities: {} | Cameras: {} | Lights: {}",
+            snapshot.entities.len(),
+            snapshot.cameras.len(),
+            snapshot.lights.len()
+        );
+        for e in &snapshot.entities {
+            println!(
+                "  @{} (id={}) pos=[{:.3}, {:.3}, {:.3}] aabb_y=[{:.3}, {:.3}] tags=[{}]",
+                e.name,
+                e.id.0,
+                e.world_position[0],
+                e.world_position[1],
+                e.world_position[2],
+                e.world_aabb.min[1],
+                e.world_aabb.max[1],
+                e.tags.join(", ")
+            );
+        }
+    }
+
+    ExitCode::SUCCESS
 }
 
 fn emit_report(report: &ValidationReport, json: bool, quiet: bool) -> ExitCode {

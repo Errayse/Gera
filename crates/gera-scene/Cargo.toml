@@ -1,0 +1,18 @@
+[package]
+name = "gera-scene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Declarative scene loader, relational AABB placement, prefabs, and scene patches (zero direct Bevy dependencies)"
+
+[dependencies]
+gera-core = { path = "../gera-core" }
+gera-schema = { path = "../gera-schema" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
