@@ -2,19 +2,19 @@
 
 **Gera** — высокопроизводительный игровой движок на Rust поверх **Bevy (`0.20.1`)**, спроектированный специально для того, чтобы ИИ-агенты могли **предсказуемо, быстро и без бойлерплейта** собирать, инспектировать, рендерить и тестировать полноценные игры (включая 3D-ассеты Sculta и мультиплеер).
 
-> Репозиторий: [Errayse/Gera](https://github.com/Errayse/Gera) · Рабочая папка: `/workspace/ai-bevy-engine/` · Статус: **Этап 3 завершён** (22 декабря 2026)
+> Репозиторий: [Errayse/Gera](https://github.com/Errayse/Gera) · Рабочая папка: `/workspace/ai-bevy-engine/` · Статус: **Этап 4 завершён** (22 декабря 2026)
 
 ---
 
 ## Зачем нужен Gera
 
-- **Изоляция Bevy:** вся нестабильность минорных версий Bevy `0.20.1` спрятана внутри приватного модуля `gera_core::bevy_adapter` поверх минимальных headless-субкрейтов (`bevy_app`, `bevy_ecs`, `bevy_time`, `bevy_transform`, `bevy_math`) без `WinitPlugin`/X11/Wayland. В публичный API `gera-core` не протекает ни один тип Bevy, а `gera-schema` и `gera-scene` имеют **0 прямых зависимостей от Bevy**.
+- **Изоляция Bevy:** вся нестабильность минорных версий Bevy `0.20.1` спрятана внутри приватного модуля `gera_core::bevy_adapter` поверх минимальных headless-субкрейтов (`bevy_app`, `bevy_ecs`, `bevy_time`, `bevy_transform`, `bevy_math`) без `WinitPlugin`/X11/Wayland. В публичный API `gera-core` не протекает ни один тип Bevy, а `gera-schema`, `gera-scene` и `gera-inspect` имеют **0 прямых зависимостей от Bevy**.
 - **Декларативность по умолчанию (Data-First):** сцены, расстановка объектов, 3D-модели Sculta, префабы, патчи сцен, механики, тесты и сетевые аннотации описываются в JSON или RON, валидируются за ~1.7 мс и не требуют перекомпиляции Rust.
 - **Семантическая адресация:** сущности адресуются по стабильным именам и предикатам (`@player`, `tag:enemy`, `has:health`, `near(@player, 5.0)`, `and`/`or`/`not`) через `SemanticRegistry` вместо числовых ECS ID.
-- **Реляционное AABB-размещение:** `place: { "on": "@floor", "align": "center", "offset": [0, 0, 0] }` с топологической сортировкой цепочек зависимостей (`@lamp -> @table -> @floor`) и детекцией циклов исключает висящие в воздухе и пересекающиеся объекты.
-- **Детерминизм и побитовая воспроизводимость:** `FixedClock` + `TimeUpdateStrategy::ManualDuration` + последовательный `FixedUpdate` пайплайн + сидированный `WorldRng` (`rand_chacha::ChaCha8Rng` с `fork(label)`) гарантируют побитово идентичные (`f32::to_bits()`) симуляции между запусками и платформами.
-- **AI-friendly диагностики и токен-экономия:** строгие схемы (`deny_unknown_fields`), Draft 2020-12 JSON Schema, машинные коды ошибок с `path` и `hint`, режим `--quiet` (0 токенов при успехе), декларативные `ScenePatch` и тематическая справка `gera spec --topic <domain>`.
-- **Нативная интеграция со Sculta без GPL-линковки:** внешний CLI/MCP-процесс + SHA-256 кэш `.glb` (Y-up, Этап 5).
+- **Реляционное AABB-размещение и пространственный граф контактов:** `place: { "on": "@floor", "align": "center", "offset": [0, 0, 0] }` с топологической сортировкой цепочек зависимостей + `lint_spatial` (`INTERSECTING`/`CONTACT`/`NEAR_GAP`/`DISJOINT`) исключают висящие в воздухе и пересекающиеся объекты.
+- **Delta-first инспекция и BRP JSON-RPC 2.0:** `gera-inspect` возвращает только изменившиеся сущности и поля (`gera.observe`), поддерживает транзакционные чекпоинты (`gera.snapshot`/`gera.restore`), алиасы Bevy Remote Protocol (`world.*`, `rpc.discover`) и zero-dep HTTP/1.1 сервер.
+- **Автономный offscreen-рендер на CPU (Lavapipe):** `gera-headless` рендерит `WorldSnapshot` на `wgpu 30` + Vulkan (`llvmpipe`) + WGSL без X11/GPU — как с именованной камеры, так и в 4-ракурсный 2×2 **`quad`** контакт-лист с JSON-манифестом (фрустум + 2D screen-space bboxes).
+- **Детерминированные тесты и Schedule Randomization:** `gera-test` прогоняет декларативные `.test.json` с инъекцией ввода, пространственными ассертами, нативной рандомизацией расписания Bevy 0.20.1 (`--randomize-schedule`) и pure-Rust Golden PNG diff (`MAE`/`RMSE`/`PSNR`/`SSIM`).
 
 ---
 
@@ -26,104 +26,80 @@
 ├── .cargo/config.toml                 # Быстрая сборка: clang + mold (Linux x86_64)
 ├── crates/
 │   ├── gera-schema/                   # Слой 2: декларативные типы, парсер селекторов, JSON Schema, валидатор (0 deps Bevy)
-│   ├── gera-core/                     # Слой 1: headless-адаптер Bevy 0.20.1, GeraApp, FixedClock, WorldRng, SemanticRegistry
-│   ├── gera-scene/                    # Слой 2: загрузчик сцен, реляционное AABB-размещение, префабы, патчи (0 прямых deps Bevy)
-│   └── gera-cli/                      # Слой 4: бинарник gera (spec, validate, run, schema-export)
-├── schemas/                           # Автогенерируемые Draft 2020-12 JSON Schema
+│   ├── gera-core/                     # Слой 1: детерминированный headless-фасад над Bevy 0.20.1, FixedClock, WorldRng, ввод, механики, чекпоинты
+│   ├── gera-scene/                    # Слой 2: AABB-размещение, префабы, патчи, загрузчик SceneSpec (0 deps Bevy)
+│   ├── gera-inspect/                  # Слой 3: delta-first GeraInspector, Spatial Contact Graph, BRP JSON-RPC 2.0, HTTP/1.1 (0 deps Bevy)
+│   ├── gera-headless/                 # Слой 3: автономный wgpu 30 + Lavapipe + WGSL offscreen-рендерер (single + 4-view quad + manifest)
+│   ├── gera-test/                     # Слой 4: раннер .test.json, --randomize-schedule, pure-Rust Golden PNG diff (MAE/RMSE/PSNR/SSIM)
+│   └── gera-cli/                      # Единый CLI `gera`: spec, validate, run, inspect, render, test, schema-export
+├── schemas/                           # Экспортированные Draft 2020-12 JSON Schema
 │   ├── project.schema.json
 │   ├── scene.schema.json
 │   └── test.schema.json
 ├── examples/
-│   ├── minimal_scene.json             # Валидная 3D-сцена (@floor, @player, place.on, sculta:, net, mechanics)
-│   └── invalid_scene.json             # Демо-сцена с 13 намеренными ошибками и 1 предупреждением
-├── research/
-│   ├── 01-bevy-analysis.md            # Аудит среды, разбор Bevy 0.20.1 и матрица болей ИИ-агентов
-│   ├── 02-sculta-and-ai-native.md     # Анализ Sculta (GPL-изоляция, селекторы, quad-рендер, observe)
-│   ├── 03-phase2-schema-and-build.md  # Выбор стека схем (serde+schemars 1.2+ron) и пресетов сборки (mold)
-│   └── 04-phase3-core-and-scene.md    # Headless субкрейты Bevy 0.20.1, детерминизм, ChaCha8Rng, AABB-размещение, патчи
+│   ├── minimal_scene.json             # Эталонная валидная сцена (пол + игрок + механика move_forward)
+│   ├── minimal_scene.test.json        # Эталонный декларативный тест с инъекцией ввода и пространственными ассертами
+│   └── invalid_scene.json             # Пример невалидной сцены для проверки диагностик
+├── research/                          # Предпроектные исследования по этапам
+│   ├── 01-bevy-analysis.md
+│   ├── 02-sculta-and-ai-native.md
+│   ├── 03-phase2-schema-and-build.md
+│   ├── 04-phase3-core-and-scene.md
+│   └── 05-phase4-inspect-headless-test.md
 └── spec/
-    ├── 01-architecture.md             # 4-слойная архитектура на 10 крейтах
-    └── 02-roadmap.md                  # Поэтапный план реализации (Этапы 1–7) с DoD
+    ├── 01-architecture.md             # Архитектурная спецификация (6 слоёв, протоколы, инварианты)
+    └── 02-roadmap.md                  # План разработки по этапам с DoD
 ```
 
 ---
 
-## Реализованные крейты (Этапы 2–3)
-
-### 1. `gera-schema` (0 зависимостей от Bevy)
-- **Спецификации (`src/types.rs`):** `ProjectSpec`, `SceneSpec`, `EntitySpec`, `TransformSpec`, `PlaceSpec`, `MeshSpec` (`box`/`sphere`/`cylinder`/`capsule`/`plane`/`sculta`/`gltf`), `MaterialSpec`, `ColliderSpec`, `LightSpec`, `CameraSpec`, `MechanicSpec`, `NetEntitySpec`, `TestSpec`. Все структуры с `#[serde(deny_unknown_fields)]`.
-- **Семантические селекторы (`src/selector.rs`):** парсер и AST для `@name`, `tag:<tag>`, `has:<component>`, `near(<selector>, <radius>)`, `not`, `and`, `or`.
-- **JSON Schema и валидатор (`src/validate.rs`):** экспорт Draft 2020-12 JSON Schema (`schemars 1.2`) и статическая валидация ссылок, циклов размещения, селекторов и `sculta:` URI с кодами `E_*` / `W_*`, `path` и `hint`.
-
-### 2. `gera-core` (Слой 1 — полная изоляция Bevy `0.20.1`)
-- **Приватный `bevy_adapter`:** собран напрямую поверх субкрейтов `bevy_app`, `bevy_ecs`, `bevy_time`, `bevy_transform`, `bevy_math` `0.20.1` без `WinitPlugin`, X11/Wayland и `wgpu`. Ни один тип Bevy не экспортируется в публичный API.
-- **Стабильный фасад `GeraApp`:** `headless(GeraConfig)`, `spawn_entity`, `despawn_entity`, `set_entity_transform`, `set_entity_velocity`, `set_entity_component`, `spawn_camera`, `spawn_light`, `step_tick`, `step_ticks(n)`, `query_selector(&Selector)`, `entity_by_name`, `entity_snapshot`, `snapshot() -> WorldSnapshot`, `clock()`, `rng()`, `registry()`.
-- **Детерминированный `FixedUpdate` пайплайн:** `TimeUpdateStrategy::ManualDuration` с идентичным шагом для `Time<Fixed>`, последовательная цепочка систем (`advance_fixed_clock` → `integrate_kinematics` → `sync_world_aabbs_and_registry`) и синхронизация `GlobalTransform`.
-- **`FixedClock` и `WorldRng`:** точный счётчик тиков `tick` / `dt_secs` / `elapsed_secs` и кроссплатформенный `ChaCha8Rng` с `next_u64`, `next_f32`, `range_f32` и независимым `fork(label)`.
-- **`SemanticRegistry`:** детерминированный индекс (`BTreeMap`/`BTreeSet`) для `@name`, `tag:*`, `has:*` и динамических пространственных запросов `near(selector, radius)`.
-
-### 3. `gera-scene` (Слой 2 — 0 прямых зависимостей от Bevy)
-- **Загрузка `SceneSpec` (`src/loader.rs`):** `spawn_scene_headless` и `load_scene_into_app` — спаун сущностей, примитивов с точным локальным AABB (с учётом `scale` и `rotation_deg`), источников света и камер с автоматическим разрешением `look_at: "@name"`.
-- **Реляционное AABB-размещение (`src/placement.rs`):** топологическая сортировка Кана для цепочек `@a -> @b -> @floor`, детекция циклов (`SceneError::PlacementCycle`) и отсутствующих целей (`SceneError::MissingPlacementTarget`), точная стыковка граней по `AlignSpec` (`center`, `min_x`, `max_x`, `min_z`, `max_z`, `top`, `bottom`) и `offset` без зазора и пересечения.
-- **Префабы и патчи (`src/prefab.rs`, `src/patch.rs`):** `PrefabSpec` / `PrefabRegistry` (инстанцирование с префиксом, переписыванием внутренних `@name`, смещением, тегами и переопределением компонентов) и декларативный `ScenePatch` (`AddEntity`, `RemoveEntity`, `SetTransform`, `SetPlace`, `AddTags`, `RemoveTags`, `SetComponent`, `RemoveComponent`, `SetGravity`).
-
-### 4. `gera-cli` (бинарник `gera`)
-- `gera spec [--topic all|scene|mechanics|selectors|net|test|sculta] [--json-schema]` — компактная справка или полная JSON Schema.
-- `gera validate <path> [--kind auto|scene|project|test] [--json] [--quiet]` — статическая валидация за **~1.7 мс** без запуска Bevy.
-- `gera run <scene> --ticks <N> [--seed <S>] [--hz <HZ>] [--json]` — валидация, headless-загрузка сцены в `GeraApp`, прогон `N` детерминированных тиков и вывод отчёта или JSON `WorldSnapshot`.
-- `gera schema-export --out-dir schemas` — экспорт актуальных JSON Schema.
-
----
-
-## Быстрый старт и команды проверки
+## Быстрый старт и команды CLI
 
 ```bash
-# Убедиться, что rustup в PATH
-export PATH="$HOME/.cargo/bin:$PATH"
-
-# Тесты и строгий clippy по всему workspace
+# 1. Полная проверка воркспейса (31 тест + строгий clippy с 0 предупреждений)
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Сборка CLI
-cargo build --bin gera
+# 2. Мгновенная статическая валидация (без старта Bevy/wgpu, --quiet = 0 токенов при успехе)
+cargo run -p gera-cli -- validate examples/minimal_scene.json --quiet
+cargo run -p gera-cli -- validate examples/minimal_scene.test.json --quiet
 
-# Быстрая валидация без Bevy (~1.7 мс)
-./target/debug/gera validate examples/minimal_scene.json
-./target/debug/gera validate examples/minimal_scene.json --quiet
-./target/debug/gera validate examples/invalid_scene.json --json
+# 3. Детерминированный headless-прогон сцены
+cargo run -p gera-cli -- run examples/minimal_scene.json --ticks 60 --seed 42
 
-# Headless детерминированный прогон сцены на 60 тиков
-./target/debug/gera run examples/minimal_scene.json --ticks 60 --seed 42
-./target/debug/gera run examples/minimal_scene.json --ticks 60 --seed 42 --json
+# 4. Delta-first инспекция ECS и пространственный линтер (или JSON-RPC 2.0 HTTP-сервер)
+cargo run -p gera-cli -- inspect examples/minimal_scene.json --selector tag:actor --ticks 10 --since-tick 0 --json
+cargo run -p gera-cli -- inspect examples/minimal_scene.json --lint-spatial --json
+cargo run -p gera-cli -- inspect examples/minimal_scene.json --serve 127.0.0.1:15702
 
-# Проверка изоляции gera-scene (0 прямых зависимостей от Bevy)
-cargo tree -p gera-scene --depth 1
+# 5. Offscreen-рендер на CPU (Lavapipe / Vulkan) — одиночная камера или 4-ракурсный quad + манифест
+cargo run -p gera-cli -- render examples/minimal_scene.json --view quad --out /tmp/quad.png --manifest /tmp/quad.json
+cargo run -p gera-cli -- render examples/minimal_scene.json --camera main_cam --out /tmp/single.png
+
+# 6. Декларативный интеграционный тест с рандомизацией расписания Bevy 0.20.1
+cargo run -p gera-cli -- test examples/minimal_scene.test.json --randomize-schedule --json
+
+# 7. Компактная справка и экспорт JSON Schema
+cargo run -p gera-cli -- spec --topic selectors
+cargo run -p gera-cli -- schema-export --out-dir schemas
 ```
 
 ---
 
-## Результаты проверок (Этап 3, 22 декабря 2026)
+## Текущий прогресс (по `spec/02-roadmap.md`)
 
-| Проверка | Результат |
-| :--- | :--- |
-| `cargo test --workspace` | **18/18 тестов пройдены** (7 `gera-schema`, 5 `gera-core`, 6 `gera-scene`) |
-| `cargo clippy --workspace --all-targets -- -D warnings` | **0 warnings, 0 errors** |
-| `gera run examples/minimal_scene.json --ticks 60 --seed 42 --json` | `rc=0`, `tick=60`, `elapsed_secs=1.0`, `@player.world_aabb.min.y == @floor.world_aabb.max.y == 0.0`, `main_cam.look_at == [0.0, 0.9, 0.0]` |
-| `gera validate examples/minimal_scene.json --quiet` | **медиана 1.67 мс** (без запуска Bevy), `rc=0`, 0 байт |
-| `cargo tree -p gera-scene --depth 1` | **0 прямых зависимостей от `bevy`** (только `gera-core`, `gera-schema`, `serde`, `serde_json`, `thiserror`) |
-| `vulkaninfo --summary` | `GPU0: llvmpipe (LLVM 19.1.7, 256 bits)`, Vulkan 1.4.305 (Lavapipe готов к Этапу 4) |
+| Этап | Содержание | Статус |
+|---|---|---|
+| **Этап 1** | Исследование Bevy 0.20.1, Sculta, архитектура и план | Завершён |
+| **Этап 2** | `gera-schema` + `gera-cli` (`spec`, `validate`, `schema-export`) + быстрая сборка | Завершён |
+| **Этап 3** | `gera-core` (headless Bevy 0.20.1, детерминизм) + `gera-scene` (AABB-размещение, префабы, патчи) | Завершён |
+| **Этап 4** | `gera-inspect` (delta-first, BRP JSON-RPC, Spatial Contact Graph) + `gera-headless` (`wgpu 30`/Lavapipe) + `gera-test` (`--randomize-schedule`, Golden PNG diff) | **Завершён (31/31 тест, 0 clippy warnings)** |
+| **Этап 5** | `gera-sculta` (SHA-256 GLB-кэш, без GPL) + `gera-mechanics` | Следующий шаг |
+| **Этап 6** | `gera-net` (декларативный мультиплеер на `bevy_replicon`, in-memory транспорт) | Запланирован |
+| **Этап 7** | Полировка AI-UX, эталонные игры-бенчмарки, опциональный `gera-mcp` | Запланирован |
 
 ---
 
-## Карта крейтов и прогресс по этапам
+## Лицензия
 
-| Этап | Крейты / артефакты | Статус |
-| :--- | :--- | :--- |
-| **Этап 1** | Исследование Bevy `0.20.1` & Sculta, архитектура, дорожная карта | Завершён |
-| **Этап 2** | Среда (Rust `1.100.1`, `mold`, Lavapipe), workspace, `gera-schema`, `gera-cli`, `schemas/`, `examples/` | Завершён |
-| **Этап 3** | `gera-core` (адаптер Bevy `0.20.1`, `FixedClock`, `WorldRng`, `SemanticRegistry`) + `gera-scene` (AABB-размещение, префабы, патчи) + `gera run` | **Завершён** |
-| **Этап 4** | `gera-inspect` (JSON-RPC/BRP + delta-diff), `gera-headless` (quad PNG на Lavapipe), `gera-test` (contact-lint) | Следующий |
-| **Этап 5** | `gera-sculta` (CLI/MCP-мост + SHA-256 кэш GLB), `gera-mechanics` (триггеры/действия/ввод) | Запланирован |
-| **Этап 6** | `gera-net` (декларативный мультиплеер на `bevy_replicon` + in-memory транспорт для автотестов) | Запланирован |
-| **Этап 7** | Полировка AI-UX, эталонные 3D/мультиплеер игры-бенчмарки, опциональный `gera-mcp` | Запланирован |
+Двойная лицензия **MIT OR Apache-2.0** (аналогично Bevy). Интеграция со Sculta (GPL-3.0) на Этапе 5 выполняется строго через внешний процесс CLI/MCP без линковки в код движка.

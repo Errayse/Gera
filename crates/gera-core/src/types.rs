@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use gera_schema::LightKind;
+use gera_schema::{LightKind, MaterialSpec, MechanicSpec, MeshSpec};
 use serde::{Deserialize, Serialize};
 
+use crate::GeraConfig;
 use crate::clock::FixedClock;
+use crate::rng::WorldRng;
 
 /// Stable engine-level entity identifier (decoupled from Bevy's internal Entity).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -115,17 +117,13 @@ impl Aabb3d {
         let (sry, cry) = ry.sin_cos();
         let (srz, crz) = rz.sin_cos();
 
-        // Standard Euler XYZ rotation matrix: Rz * Ry * Rx
         let rotate = |v: [f32; 3]| -> [f32; 3] {
-            // Rx
             let y1 = v[1] * crx - v[2] * srx;
             let z1 = v[1] * srx + v[2] * crx;
             let x1 = v[0];
-            // Ry
             let x2 = x1 * cry + z1 * sry;
             let z2 = -x1 * sry + z1 * cry;
             let y2 = y1;
-            // Rz
             let x3 = x2 * crz - y2 * srz;
             let y3 = x2 * srz + y2 * crz;
             [x3, y3, z2]
@@ -142,17 +140,13 @@ impl Aabb3d {
             for &y in &ys {
                 for &z in &zs {
                     let r = rotate([x, y, z]);
-                    let p = [
-                        r[0] + transform.position[0],
-                        r[1] + transform.position[1],
-                        r[2] + transform.position[2],
-                    ];
                     for axis in 0..3 {
-                        if p[axis] < out_min[axis] {
-                            out_min[axis] = p[axis];
+                        let w = r[axis] + transform.position[axis];
+                        if w < out_min[axis] {
+                            out_min[axis] = w;
                         }
-                        if p[axis] > out_max[axis] {
-                            out_max[axis] = p[axis];
+                        if w > out_max[axis] {
+                            out_max[axis] = w;
                         }
                     }
                 }
@@ -165,7 +159,6 @@ impl Aabb3d {
         }
     }
 
-    /// Strict interior overlap check (touching faces do not count as interpenetration).
     pub fn strictly_overlaps(&self, other: &Self, epsilon: f32) -> bool {
         (self.min[0] + epsilon < other.max[0] && self.max[0] - epsilon > other.min[0])
             && (self.min[1] + epsilon < other.max[1] && self.max[1] - epsilon > other.min[1])
@@ -173,17 +166,58 @@ impl Aabb3d {
     }
 }
 
-/// Descriptor for spawning an entity into `GeraApp`.
+/// Deterministic input event injected into a `GeraApp` simulation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InputEvent {
+    pub tick: u64,
+    pub action: String,
+    #[serde(default = "default_pressed")]
+    pub pressed: bool,
+    #[serde(default)]
+    pub axis: Option<[f32; 2]>,
+    #[serde(default)]
+    pub client_id: Option<u8>,
+}
+
+fn default_pressed() -> bool {
+    true
+}
+
+/// Deterministic gameplay event emitted by a mechanic rule.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmittedEvent {
+    pub tick: u64,
+    pub name: String,
+    #[serde(default)]
+    pub payload: Option<serde_json::Value>,
+}
+
+/// Spawn descriptor for creating an entity inside `GeraApp`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntitySpawn {
     pub name: String,
+    #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
     pub transform: Transform3d,
+    #[serde(default)]
     pub local_aabb: Aabb3d,
+    #[serde(default)]
     pub velocity: Option<[f32; 3]>,
+    #[serde(default)]
     pub dynamic: bool,
+    #[serde(default = "default_gravity_scale")]
     pub gravity_scale: f32,
+    #[serde(default)]
+    pub mesh: Option<MeshSpec>,
+    #[serde(default)]
+    pub material: Option<MaterialSpec>,
+    #[serde(default)]
     pub components: BTreeMap<String, serde_json::Value>,
+}
+
+fn default_gravity_scale() -> f32 {
+    1.0
 }
 
 impl EntitySpawn {
@@ -196,6 +230,8 @@ impl EntitySpawn {
             velocity: None,
             dynamic: false,
             gravity_scale: 1.0,
+            mesh: None,
+            material: None,
             components: BTreeMap::new(),
         }
     }
@@ -213,6 +249,10 @@ pub struct EntitySnapshot {
     pub world_aabb: Aabb3d,
     pub velocity: Option<[f32; 3]>,
     pub dynamic: bool,
+    #[serde(default)]
+    pub mesh: Option<MeshSpec>,
+    #[serde(default)]
+    pub material: Option<MaterialSpec>,
     pub components: BTreeMap<String, serde_json::Value>,
 }
 
@@ -248,4 +288,38 @@ pub struct WorldSnapshot {
     pub entities: Vec<EntitySnapshot>,
     pub cameras: Vec<CameraSnapshot>,
     pub lights: Vec<LightSnapshot>,
+}
+
+/// Exact restorable entity state stored inside a `WorldCheckpoint`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EntityCheckpoint {
+    pub id: EntityId,
+    pub name: String,
+    pub tags: Vec<String>,
+    pub transform: Transform3d,
+    pub local_aabb: Aabb3d,
+    pub velocity: Option<[f32; 3]>,
+    pub dynamic: bool,
+    pub gravity_scale: f32,
+    pub mesh: Option<MeshSpec>,
+    pub material: Option<MaterialSpec>,
+    pub components: BTreeMap<String, serde_json::Value>,
+}
+
+/// Transactional in-memory checkpoint of an entire `GeraApp` state.
+#[derive(Debug, Clone)]
+pub struct WorldCheckpoint {
+    pub config: GeraConfig,
+    pub clock: FixedClock,
+    pub gravity: [f32; 3],
+    pub rng: WorldRng,
+    pub next_entity_id: u64,
+    pub entities: Vec<EntityCheckpoint>,
+    pub cameras: Vec<CameraSnapshot>,
+    pub lights: Vec<LightSnapshot>,
+    pub mechanics: Vec<MechanicSpec>,
+    pub pending_inputs: Vec<InputEvent>,
+    pub active_inputs: BTreeMap<String, InputEvent>,
+    pub input_log: Vec<InputEvent>,
+    pub emitted_events: Vec<EmittedEvent>,
 }

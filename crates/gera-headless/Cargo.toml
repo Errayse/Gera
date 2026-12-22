@@ -1,0 +1,24 @@
+[package]
+name = "gera-headless"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Standalone wgpu 30 + Lavapipe offscreen renderer for Gera WorldSnapshot (single camera & 4-view quad contact sheet)"
+
+[dependencies]
+bevy_math.workspace = true
+bytemuck.workspace = true
+gera-core = { path = "../gera-core" }
+gera-inspect = { path = "../gera-inspect" }
+gera-schema = { path = "../gera-schema" }
+png.workspace = true
+pollster.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+
+[lints]
+workspace = true

@@ -4,7 +4,9 @@ pub mod registry;
 pub mod rng;
 pub mod types;
 
-use gera_schema::Selector;
+use std::collections::BTreeMap;
+
+use gera_schema::{MechanicSpec, Selector};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -14,8 +16,8 @@ pub use clock::FixedClock;
 pub use registry::SemanticRegistry;
 pub use rng::WorldRng;
 pub use types::{
-    Aabb3d, CameraSnapshot, EntityId, EntitySnapshot, EntitySpawn, LightSnapshot, Transform3d,
-    WorldSnapshot,
+    Aabb3d, CameraSnapshot, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
+    InputEvent, LightSnapshot, Transform3d, WorldCheckpoint, WorldSnapshot,
 };
 
 /// Configuration for a headless deterministic `GeraApp`.
@@ -24,6 +26,9 @@ pub struct GeraConfig {
     pub fixed_hz: u16,
     pub seed: u64,
     pub gravity: [f32; 3],
+    /// Optional Bevy 0.20.1 `ScheduleBuildSettings::shuffle_seed` for schedule randomization tests.
+    #[serde(default)]
+    pub schedule_shuffle_seed: Option<u64>,
 }
 
 impl Default for GeraConfig {
@@ -32,6 +37,7 @@ impl Default for GeraConfig {
             fixed_hz: 60,
             seed: 0,
             gravity: [0.0, -9.81, 0.0],
+            schedule_shuffle_seed: None,
         }
     }
 }
@@ -115,6 +121,36 @@ impl GeraApp {
         self.adapter.spawn_light(light)
     }
 
+    /// Register a declarative gameplay mechanic rule to execute during `FixedUpdate`.
+    pub fn register_mechanic(&mut self, mechanic: MechanicSpec) {
+        self.adapter.register_mechanic(mechanic);
+    }
+
+    pub fn mechanics(&self) -> &[MechanicSpec] {
+        self.adapter.mechanics()
+    }
+
+    /// Inject a deterministic input event. If `event.tick <= current_tick`, it activates immediately;
+    /// otherwise it is queued and activated when the simulation reaches `event.tick`.
+    pub fn inject_input(&mut self, event: InputEvent) {
+        self.adapter.inject_input(event);
+    }
+
+    /// Currently active input states keyed by action name.
+    pub fn active_inputs(&self) -> &BTreeMap<String, InputEvent> {
+        self.adapter.active_inputs()
+    }
+
+    /// Full chronological log of activated input events.
+    pub fn input_log(&self) -> &[InputEvent] {
+        self.adapter.input_log()
+    }
+
+    /// Gameplay events emitted by mechanics.
+    pub fn emitted_events(&self) -> &[EmittedEvent] {
+        self.adapter.emitted_events()
+    }
+
     /// Advance the simulation by exactly one deterministic fixed tick.
     pub fn step_tick(&mut self) {
         self.adapter.step_tick();
@@ -140,7 +176,17 @@ impl GeraApp {
     }
 
     pub fn snapshot(&self) -> WorldSnapshot {
-        self.adapter.snapshot()
+        self.adapter.world_snapshot()
+    }
+
+    /// Save a complete transactional checkpoint of the world state.
+    pub fn save_checkpoint(&self) -> WorldCheckpoint {
+        self.adapter.save_checkpoint()
+    }
+
+    /// Restore the world state from a previously saved checkpoint.
+    pub fn restore_checkpoint(&mut self, cp: &WorldCheckpoint) -> Result<(), GeraError> {
+        self.adapter.restore_checkpoint(cp)
     }
 
     pub fn clock(&self) -> &FixedClock {
@@ -151,7 +197,7 @@ impl GeraApp {
         self.adapter.rng()
     }
 
-    pub fn registry(&self) -> &SemanticRegistry {
-        self.adapter.registry()
+    pub fn entity_count(&self) -> usize {
+        self.adapter.registry().len()
     }
 }

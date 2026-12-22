@@ -7,7 +7,7 @@ pub mod prefab;
 use thiserror::Error;
 
 pub use aabb::compute_local_aabb;
-pub use loader::{LoadedScene, load_scene_into_app, spawn_scene_headless};
+pub use loader::{LoadedScene, load_scene_into_app, spawn_scene_headless, spawn_scene_headless_with_config};
 pub use patch::{PatchOp, ScenePatch, apply_patch, apply_patch_in_place};
 pub use placement::{ResolvedPlacement, resolve_scene_placements};
 pub use prefab::{PrefabInstanceOptions, PrefabRegistry, PrefabSpec};

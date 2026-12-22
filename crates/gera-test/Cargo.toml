@@ -1,0 +1,21 @@
+[package]
+name = "gera-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Declarative .test.json runner with Bevy 0.20.1 schedule randomization, Spatial Contact Graph asserts, and pure-Rust Golden PNG diff"
+
+[dependencies]
+gera-core = { path = "../gera-core" }
+gera-inspect = { path = "../gera-inspect" }
+gera-scene = { path = "../gera-scene" }
+gera-schema = { path = "../gera-schema" }
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

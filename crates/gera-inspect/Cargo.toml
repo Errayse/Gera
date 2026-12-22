@@ -1,0 +1,18 @@
+[package]
+name = "gera-inspect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Delta-first ECS inspection, Spatial Contact Graph, and BRP-compatible JSON-RPC 2.0 server for Gera (0 direct Bevy deps)"
+
+[dependencies]
+gera-core = { path = "../gera-core" }
+gera-schema = { path = "../gera-schema" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

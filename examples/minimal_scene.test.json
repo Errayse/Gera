@@ -1,0 +1,52 @@
+{
+  "schema_version": "0.1",
+  "name": "minimal_scene_player_movement_and_spatial_integrity",
+  "scene": "minimal_scene.json",
+  "seed": 42,
+  "fixed_hz": 60,
+  "ticks": 12,
+  "inputs": [
+    {
+      "tick": 0,
+      "action": "move_forward",
+      "pressed": true
+    }
+  ],
+  "asserts": [
+    {
+      "kind": "entity_exists",
+      "selector": "@player"
+    },
+    {
+      "kind": "entity_count",
+      "selector": "tag:actor",
+      "expected": 1
+    },
+    {
+      "kind": "position_near",
+      "selector": "@player",
+      "expected": [0.0, 0.9, -1.1],
+      "tolerance": 0.05
+    },
+    {
+      "kind": "no_interpenetration",
+      "selector": "tag:actor"
+    },
+    {
+      "kind": "no_floating",
+      "selector": "tag:actor",
+      "max_gap": 0.02
+    },
+    {
+      "kind": "contact",
+      "a": "@player",
+      "b": "@floor"
+    },
+    {
+      "kind": "component_equals",
+      "selector": "@player",
+      "component": "health",
+      "expected": 100
+    }
+  ]
+}

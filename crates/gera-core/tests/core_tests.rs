@@ -24,6 +24,7 @@ fn fixed_clock_advances_exact_ticks() {
         fixed_hz: 60,
         seed: 7,
         gravity: [0.0, -9.81, 0.0],
+        schedule_shuffle_seed: None,
     }));
 
     assert_eq!(app.clock().tick, 0);
@@ -46,6 +47,7 @@ fn run_ballistic_sim(
         fixed_hz: 60,
         seed,
         gravity: [0.0, -9.81, 0.0],
+        schedule_shuffle_seed: None,
     })?;
 
     let mut spawn_rng = app.rng().fork("spawner");
@@ -184,11 +186,13 @@ fn rng_fork_streams_are_isolated_and_reproducible() {
         fixed_hz: 60,
         seed: 1337,
         gravity: [0.0, -9.81, 0.0],
+        schedule_shuffle_seed: None,
     }));
     let mut app_b = must(GeraApp::headless(GeraConfig {
         fixed_hz: 60,
         seed: 1337,
         gravity: [0.0, -9.81, 0.0],
+        schedule_shuffle_seed: None,
     }));
 
     let mut fork_a1 = app_a.rng().fork("loot");
@@ -200,4 +204,108 @@ fn rng_fork_streams_are_isolated_and_reproducible() {
     assert_eq!(fork_a1.next_u64(), fork_b1.next_u64());
     assert_eq!(fork_a2.next_f32().to_bits(), fork_b2.next_f32().to_bits());
     assert_ne!(fork_a1.next_u64(), fork_a2.next_u64());
+}
+
+#[test]
+fn input_injection_and_mechanics_move_entity_deterministically() {
+    use gera_core::InputEvent;
+    use gera_schema::{ActionSpec, MechanicSpec, TriggerSpec};
+
+    let mut app = must(GeraApp::headless_default());
+    let mut spawn = EntitySpawn::new("hero");
+    spawn.tags = vec!["actor".to_owned()];
+    let hero_id = must(app.spawn_entity(spawn));
+
+    app.register_mechanic(MechanicSpec {
+        name: "hero_move_right".to_owned(),
+        enabled: true,
+        trigger: TriggerSpec::OnInput {
+            action: "move_right".to_owned(),
+            selector: Some("@hero".to_owned()),
+        },
+        actions: vec![
+            ActionSpec::Move {
+                target: "@hero".to_owned(),
+                velocity: [6.0, 0.0, 0.0],
+            },
+            ActionSpec::SetComponent {
+                target: "@hero".to_owned(),
+                component: "moving".to_owned(),
+                value: json!(true),
+            },
+            ActionSpec::EmitEvent {
+                name: "stepped".to_owned(),
+                payload: Some(json!({"dir": "right"})),
+            },
+        ],
+    });
+
+    app.inject_input(InputEvent {
+        tick: 0,
+        action: "move_right".to_owned(),
+        pressed: true,
+        axis: None,
+        client_id: None,
+    });
+    assert!(app.active_inputs().contains_key("move_right"));
+    assert_eq!(app.input_log().len(), 1);
+
+    app.step_ticks(10);
+    let snap = must_some(app.entity_snapshot(hero_id), "hero snapshot");
+    // 10 ticks @ 60 Hz with vx=6.0 -> x = 1.0
+    assert!((snap.transform.position[0] - 1.0).abs() < 1e-4);
+    assert_eq!(snap.components.get("moving"), Some(&json!(true)));
+    assert_eq!(app.emitted_events().len(), 10);
+}
+
+#[test]
+fn checkpoint_save_and_restore_is_transactional() {
+    let mut app = must(GeraApp::headless_default());
+    let mut spawn = EntitySpawn::new("box_a");
+    spawn.velocity = Some([1.0, 0.0, 0.0]);
+    let id = must(app.spawn_entity(spawn));
+
+    app.step_ticks(5);
+    let cp = app.save_checkpoint();
+    let snap_at_cp = app.snapshot();
+    let rng_next_before = {
+        let mut r = cp.rng.clone();
+        r.next_u64()
+    };
+
+    app.step_ticks(15);
+    must(app.set_entity_component(id, "mutated", json!(42)));
+    let _extra = must(app.spawn_entity(EntitySpawn::new("temp_entity")));
+    assert_eq!(app.entity_count(), 2);
+    assert_eq!(app.clock().tick, 20);
+
+    must(app.restore_checkpoint(&cp));
+    assert_eq!(app.clock().tick, 5);
+    assert_eq!(app.entity_count(), 1);
+    assert_eq!(app.snapshot(), snap_at_cp);
+    assert_eq!(app.rng().next_u64(), rng_next_before);
+}
+
+#[test]
+fn schedule_shuffle_seed_preserves_determinism() {
+    let run_with_shuffle = |shuffle_seed: Option<u64>| {
+        let mut app = must(GeraApp::headless(GeraConfig {
+            fixed_hz: 60,
+            seed: 99,
+            gravity: [0.0, -9.81, 0.0],
+            schedule_shuffle_seed: shuffle_seed,
+        }));
+        let mut s = EntitySpawn::new("ball");
+        s.dynamic = true;
+        s.velocity = Some([2.0, 5.0, -1.0]);
+        let _ = must(app.spawn_entity(s));
+        app.step_ticks(30);
+        app.snapshot()
+    };
+
+    let base = run_with_shuffle(None);
+    let s1 = run_with_shuffle(Some(1337));
+    let s2 = run_with_shuffle(Some(999_999));
+    assert_eq!(base, s1);
+    assert_eq!(base, s2);
 }

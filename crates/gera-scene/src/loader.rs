@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use gera_core::{
-    CameraSnapshot, EntityId, EntitySpawn, GeraApp, GeraConfig, LightSnapshot,
-};
+use gera_core::{CameraSnapshot, EntityId, EntitySpawn, GeraApp, GeraConfig, LightSnapshot};
 use gera_schema::{CameraTarget, EntitySpec, SceneSpec};
 
 use crate::SceneError;
@@ -17,24 +15,36 @@ pub struct LoadedScene {
     pub light_count: usize,
 }
 
-/// Create a headless `GeraApp` configured for `scene` and load all entities, lights, and cameras.
+/// Create a headless `GeraApp` configured for `scene` and load all entities, lights, cameras, and mechanics.
 pub fn spawn_scene_headless(
     scene: &SceneSpec,
     fixed_hz: u16,
     seed: u64,
 ) -> Result<(GeraApp, LoadedScene), SceneError> {
     let gravity = scene.gravity.unwrap_or([0.0, -9.81, 0.0]);
-    let mut app = GeraApp::headless(GeraConfig {
-        fixed_hz,
-        seed,
-        gravity,
-    })?;
+    spawn_scene_headless_with_config(
+        scene,
+        GeraConfig {
+            fixed_hz,
+            seed,
+            gravity,
+            schedule_shuffle_seed: None,
+        },
+    )
+}
+
+/// Create a headless `GeraApp` with an explicit `GeraConfig` (e.g. `schedule_shuffle_seed`).
+pub fn spawn_scene_headless_with_config(
+    scene: &SceneSpec,
+    config: GeraConfig,
+) -> Result<(GeraApp, LoadedScene), SceneError> {
+    let mut app = GeraApp::headless(config)?;
     let loaded = load_scene_into_app(scene, &mut app)?;
     Ok((app, loaded))
 }
 
 /// Load a `SceneSpec` into an existing `GeraApp`, resolving relational AABB placement,
-/// spawning entities, lights, and cameras (including `look_at: "@name"` resolution).
+/// spawning entities (including mesh/material), lights, cameras, and registering mechanics.
 pub fn load_scene_into_app(
     scene: &SceneSpec,
     app: &mut GeraApp,
@@ -55,6 +65,8 @@ pub fn load_scene_into_app(
             velocity,
             dynamic,
             gravity_scale,
+            mesh: spec.mesh.clone(),
+            material: spec.material.clone(),
             components: spec.components.clone(),
         };
 
@@ -98,6 +110,10 @@ pub fn load_scene_into_app(
             fov_deg: cam.fov_deg,
             active: cam.active,
         })?;
+    }
+
+    for mechanic in &scene.mechanics {
+        app.register_mechanic(mechanic.clone());
     }
 
     Ok(LoadedScene {

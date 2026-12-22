@@ -55,26 +55,37 @@
 
 ---
 
-## Этап 4. Инспекция ECS, headless-рендер и автотесты (`gera-inspect` + `gera-headless` + `gera-test`) *(СЛЕДУЮЩИЙ ШАГ)*
+## Этап 4. Инспекция ECS, headless-рендер и автотесты (`gera-inspect` + `gera-headless` + `gera-test`) — ЗАВЕРШЁН (22.12.2026)
 
 ### Крейты и задачи
-1. **`gera-inspect`:**
-   - In-process API + JSON-RPC 2.0 сервер (совместимый с BRP + методы `gera.query`, `gera.observe` delta-first, `gera.mutate`, `gera.inject_input`, `gera.step`, `gera.snapshot`/`restore`).
-2. **`gera-headless`:**
-   - Offscreen render pipeline на `wgpu` + Lavapipe без дисплея.
-   - Одиночный рендер с именованной камеры и 4-ракурсный **`quad`** (front/right/top/iso) в PNG.
-3. **`gera-test`:**
-   - Раннер декларативных `.test.json`: N тиков + инъекция ввода + ECS-ассерты + **пространственный граф контактов** (`INTERSECTING`/`CONTACT`/`NEAR_GAP`/`DISJOINT`) + golden PNG diff.
-   - Режим `--randomize-schedule` (Bevy 0.20 Schedule Randomization).
+1. **`gera-core` (расширения, 100% изоляция Bevy):**
+   - [x] Включена фича `debug` у `bevy_ecs = "0.20.1"`, добавлено поле `GeraConfig::schedule_shuffle_seed: Option<u64>` и `SingleThreadedExecutor` + `ScheduleBuildSettings::shuffle_seed` для нативной рандомизации расписания.
+   - [x] Детерминированная инъекция ввода (`InputEvent`, `inject_input`, `active_inputs`, `input_log`) и исполнение декларативных правил `MechanicSpec` (`OnInput`/`OnTick` → `Move`, `ApplyImpulse`, `SetComponent`, `EmitEvent`).
+   - [x] Передача `mesh: Option<MeshSpec>` и `material: Option<MaterialSpec>` в `EntitySpawn`/`EntitySnapshot` (заполняется в `gera-scene`).
+   - [x] Транзакционные чекпоинты `WorldCheckpoint` (`save_checkpoint` / `restore_checkpoint`).
+2. **`gera-inspect` (0 прямых зависимостей от Bevy):**
+   - [x] Пространственный граф контактов (`ContactKind`: `Intersecting`/`Contact`/`NearGap`/`Disjoint`, `lint_spatial`).
+   - [x] `GeraInspector` с `query`, delta-first `observe(since_tick, selector)`, `mutate`, `inject_input`, `step`, `snapshot`/`restore`, `lint_spatial`.
+   - [x] JSON-RPC 2.0 диспетчер (`gera.*` + BRP-алиасы `world.*`, `rpc.discover`) и zero-dep HTTP/1.1 сервер на `std::net::TcpListener`.
+3. **`gera-headless` (`wgpu 30.0.2` + Vulkan Lavapipe + WGSL, 0 Winit/X11):**
+   - [x] Автономный offscreen-рендерер `WorldSnapshot` с буфером глубины `Depth32Float`, процедурными мешами (`Box`, `Sphere`, `Cylinder`, `Capsule`, `Plane`, AABB-прокси для `Sculta`/`Gltf`) и освещением WGSL.
+   - [x] Режимы `RenderView::Single` и 4-ракурсный 2×2 **`quad`** (front/right/top/iso) + JSON `RenderManifest` с фрустум-проверкой и 2D screen-space bounding boxes.
+4. **`gera-test`:**
+   - [x] Раннер декларативных `.test.json` (инъекция ввода, все 7 вариантов `TestAssertSpec`, `--randomize-schedule` с проверкой детерминизма).
+   - [x] Pure-Rust Golden PNG diff (`MAE`, `RMSE`, `PSNR`, `max_channel_diff`, 8×8 luminance `SSIM`, опциональный diff-PNG).
+5. **`gera-cli` + `examples/minimal_scene.test.json`:**
+   - [x] Добавлены команды `gera inspect`, `gera render`, `gera test`, сохранён мгновенный `gera validate` без старта Bevy/wgpu.
 
 ### Критерии готовности (DoD)
-- `gera render examples/minimal_scene.json --view quad --out /tmp/quad.png` генерирует валидный непустой PNG на CPU (Lavapipe) без X11/GPU.
-- `gera inspect` возвращает компактный delta-diff JSON по семантическому селектору `tag:actor`.
-- `gera test` прогоняет интеграционный тест с инъекцией ввода, проверяет отсутствие `INTERSECTING` и проходит с `--randomize-schedule`.
+- [x] `gera render examples/minimal_scene.json --view quad --out /tmp/quad.png --manifest /tmp/quad.json` генерирует валидный 800×600 RGBA PNG (8.5 КБ) + манифест (3.3 КБ) на CPU `llvmpipe (LLVM 19.1.7, 256 bits)` (Vulkan) без X11/GPU.
+- [x] `gera inspect examples/minimal_scene.json --selector tag:actor --ticks 10 --since-tick 0 --json` возвращает компактный delta-diff JSON.
+- [x] `gera test examples/minimal_scene.test.json --randomize-schedule --json` прогоняет 4 прогона (baseline + 3 shuffled seeds), проверяет 7 ассертов (включая отсутствие `INTERSECTING`, `NoFloating`, `Contact`, `PositionNear` с ошибкой 0.0000 м) и подтверждает `determinism_verified: true`.
+- [x] `gera-inspect` имеет **0 прямых зависимостей от Bevy** (`cargo tree -p gera-inspect --depth 1`).
+- [x] `cargo test --workspace` (31/31 тест) и `cargo clippy --workspace --all-targets -- -D warnings` (0 предупреждений).
 
 ---
 
-## Этап 5. Интеграция Sculta и декларативные механики (`gera-sculta` + `gera-mechanics`)
+## Этап 5. Интеграция Sculta и декларативные механики (`gera-sculta` + `gera-mechanics`) *(СЛЕДУЮЩИЙ ШАГ)*
 
 ### Крейты и задачи
 1. **`gera-sculta`:**
