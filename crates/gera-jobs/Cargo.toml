@@ -1,0 +1,13 @@
+[package]
+name = "gera-jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-dependency lock-free chunk work-stealing job pool with deterministic single-threaded mode for Gera"
+
+[dependencies]
+
+[lints]
+workspace = true

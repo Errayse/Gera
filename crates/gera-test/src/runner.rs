@@ -17,7 +17,7 @@ use crate::TestError;
 /// Execution options for `run_test_file` / `run_test_spec`.
 #[derive(Debug, Clone)]
 pub struct TestRunOptions {
-    /// Run the test across multiple Bevy 0.20.1 `ScheduleBuildSettings::shuffle_seed` values.
+    /// Run the test across multiple `gera-ecs` `Schedule` `shuffle_seed` values.
     pub randomize_schedule: bool,
     /// Number of randomized schedule seeds to test when `randomize_schedule` is true.
     pub schedule_seeds: usize,

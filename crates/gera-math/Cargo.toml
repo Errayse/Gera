@@ -1,0 +1,15 @@
+[package]
+name = "gera-math"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lightweight 3D math primitives for Gera (glam re-exports, f64 WorldPos, Transform, Aabb, Ray, Frustum)"
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

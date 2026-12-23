@@ -8,7 +8,7 @@ use crate::GeraConfig;
 use crate::clock::FixedClock;
 use crate::rng::WorldRng;
 
-/// Stable engine-level entity identifier (decoupled from Bevy's internal Entity).
+/// Stable engine-level entity identifier (decoupled from internal gera-ecs Entity).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct EntityId(pub u64);
 

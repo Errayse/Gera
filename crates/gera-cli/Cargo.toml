@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "AI-first CLI for Gera game engine: spec, validate, schema export, headless run, inspect, render, and test"
+description = "AI-first CLI for Gera game engine: spec, validate, schema export, headless run, inspect, render, test, and bench"
 
 [[bin]]
 name = "gera"
@@ -13,8 +13,12 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+gera-core = { path = "../gera-core" }
+gera-ecs = { path = "../gera-ecs" }
 gera-headless = { path = "../gera-headless" }
 gera-inspect = { path = "../gera-inspect" }
+gera-jobs = { path = "../gera-jobs" }
+gera-math = { path = "../gera-math" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
 gera-test = { path = "../gera-test" }

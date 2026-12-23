@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Declarative .test.json runner with Bevy 0.20.1 schedule randomization, Spatial Contact Graph asserts, and pure-Rust Golden PNG diff"
+description = "Declarative .test.json runner with gera-ecs schedule randomization, Spatial Contact Graph asserts, and pure-Rust Golden PNG diff"
 
 [dependencies]
 gera-core = { path = "../gera-core" }

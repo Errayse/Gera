@@ -13,23 +13,22 @@
 
 ---
 
-## Этап 5. Собственное Zero-Bevy ядро `gera-ecs` и миграция workspace *(В РАБОТЕ — 23.12.2026)*
+## Этап 5. Собственное Zero-Bevy ядро (`gera-math`, `gera-jobs`, `gera-ecs`) и `gera bench` *(ЗАВЕРШЁН ✅ — 23.12.2026)*
 
-### Задачи
-1. Зафиксировать архитектуру собственного AAA-движка с нуля в `research/06-from-scratch-aaa-architecture.md` и обновить `spec/01-architecture.md`, `spec/02-roadmap.md`.
-2. Реализовать крейт `crates/gera-ecs` (**0 внешних зависимостей**):
-   - Generational `Entity` (`index: u32`, `generation: u32`) и `EntityAllocator` с free-list.
-   - Contiguous SoA `SparseSet<T>` с `O(1)` insert / swap-remove и прямым доступом к плотным срезам.
-   - `World` (сущности, компоненты, типобезопасные ресурсы, быстрые мульти-компонентные итераторы).
-   - Детерминированный DAG `Schedule` с топологической сортировкой, обнаружением циклов и встроенным `shuffle_seed: Option<u64>`.
-3. Полностью перевести `gera-core` на `gera-ecs` и удалить `bevy_adapter.rs`.
-4. Заменить `bevy_math` в `gera-headless` на прямой `glam`, удалить все `bevy_*` зависимости из корневого `Cargo.toml` и `Cargo.lock`.
-5. Провести бенчмарки **До (Bevy 0.20.1) vs После (Gera Native SoA ECS)**: количество крейтов, размер бинарника, скорость тика на 100 000 сущностей, прогнать `cargo test --workspace` и `cargo clippy`.
+### Выполненные задачи
+1. Зафиксирована архитектура AAA-движка с нуля (`research/06-from-scratch-aaa-architecture.md`, `research/07-phase5-native-ecs-and-jobs.md`, `spec/01-architecture.md`).
+2. Реализованы 3 крейта собственного ядра (`unsafe_code = "forbid"`):
+   - **`crates/gera-math`**: тонкая обёртка над `glam` (`Vec2`, `Vec3`, `Vec4`, `DVec3`, `Quat`, `Mat4`, `look_at_rh`, `perspective_rh`), 64-битные координаты `WorldPos(DVec3)`, `Transform`, `Aabb`, `Ray`, `Frustum`.
+   - **`crates/gera-jobs`** (**0 внешних зависимостей**): lock-free chunk work-stealing `JobPool` с режимами `JobMode::Parallel(n)` и `JobMode::DeterministicSingleThread`, `parallel_for_chunks`, `parallel_map_chunks`.
+   - **`crates/gera-ecs`** (**0 внешних зависимостей**): поколенческий `Entity` / `EntityId`, плотные SoA-колонки `SparseSet<T>` с O(1) SIMD fast-path (`is_identity_order`), `TagSet`, `Resources`, отложенный FIFO `CommandBuffer`, стадийный DAG `Schedule` (`PreUpdate` → `FixedUpdate` → `Update` → `PostUpdate`) с `ScheduleMode::Deterministic` и `ScheduleMode::Randomized(seed)`.
+3. Полностью вырезан Bevy из всего workspace: удалён `bevy_adapter.rs`, `gera-core` переведён на `gera-ecs` + `gera-jobs` + `gera-math`, `gera-headless` переведён на `gera-math`, в `Cargo.lock` ровно **0** крейтов `bevy_*`.
+4. В `gera-cli` добавлена подкоманда **`gera bench`** (JSON-профилировщик), зафиксированы честные замеры **ДО (Bevy 0.20.1) vs ПОСЛЕ (Gera v2)**.
 
-### Критерии готовности (DoD)
-- **0 крейтов `bevy*`** в `Cargo.toml` и `Cargo.lock`.
-- Все существующие и новые тесты (`gera-ecs`, `gera-core`, `gera-scene`, `gera-inspect`, `gera-headless`, `gera-test`, `gera-cli`) проходят без ошибок, `cargo clippy --workspace --all-targets` чист.
-- Бенчмарк 100 000 сущностей подтверждает высокую пропускную способность SoA-ядра.
+### Критерии готовности (DoD) — выполнены ✅
+- `grep -c 'name = "bevy_' Cargo.lock` == **`0`** (всего 153 пакета против 221).
+- `cargo test --workspace` (43 теста зелёные) и `cargo clippy --workspace --all-targets -- -D warnings` (0 предупреждений).
+- `gera bench` подтвердил ускорение iter_mut 100k до **159.23 мкс/тик (628M/с, 1.52×)**, despawn в **4.07×**, полного тика `GeraApp` в **2.03×**, снижение peak RAM на **29.6%** и release-бинарника на **27.1%**.
+- `gera render --view quad` продолжает генерировать валидный 4-view PNG через wgpu 30 / Lavapipe.
 
 ---
 

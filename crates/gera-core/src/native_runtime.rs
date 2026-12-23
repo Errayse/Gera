@@ -1,0 +1,807 @@
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use gera_ecs::{Entity, Schedule, World};
+use gera_schema::{ActionSpec, MaterialSpec, MechanicSpec, MeshSpec, Selector, TriggerSpec};
+
+use crate::clock::FixedClock;
+use crate::registry::SemanticRegistry;
+use crate::rng::WorldRng;
+use crate::types::{
+    Aabb3d, CameraSnapshot, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
+    InputEvent, LightSnapshot, Transform3d, WorldCheckpoint, WorldSnapshot,
+};
+use crate::{GeraConfig, GeraError};
+
+static EMPTY_INPUTS: BTreeMap<String, InputEvent> = BTreeMap::new();
+static EMPTY_REGISTRY: LazyLock<SemanticRegistry> = LazyLock::new(SemanticRegistry::default);
+
+struct ClockRes(FixedClock);
+struct GravityRes([f32; 3]);
+
+#[derive(Default)]
+struct RegistryRes(SemanticRegistry);
+
+#[derive(Default)]
+struct EntityMapRes {
+    next_id: u64,
+    gera_to_ecs: BTreeMap<EntityId, Entity>,
+}
+
+#[derive(Default)]
+struct CamerasRes(Vec<CameraSnapshot>);
+
+#[derive(Default)]
+struct LightsRes(Vec<LightSnapshot>);
+
+#[derive(Default)]
+struct MechanicsRes(Vec<MechanicSpec>);
+
+#[derive(Default)]
+struct InputQueueRes {
+    pending: Vec<InputEvent>,
+    active: BTreeMap<String, InputEvent>,
+    log: Vec<InputEvent>,
+}
+
+#[derive(Default)]
+struct EventsRes(Vec<EmittedEvent>);
+
+struct GeraEntityMeta {
+    id: EntityId,
+    name: String,
+    tags: Vec<String>,
+    transform3d: Transform3d,
+    local_aabb: Aabb3d,
+    world_aabb: Aabb3d,
+    mesh: Option<MeshSpec>,
+    material: Option<MaterialSpec>,
+    components: BTreeMap<String, serde_json::Value>,
+}
+
+struct GeraKinematics {
+    velocity: Option<[f32; 3]>,
+    dynamic: bool,
+    gravity_scale: f32,
+}
+
+/// Native zero-Bevy headless runtime powered by `gera-ecs`.
+pub(crate) struct NativeEcsRuntime {
+    world: World,
+    schedule: Schedule,
+    config: GeraConfig,
+    rng: WorldRng,
+    cached_clock: FixedClock,
+}
+
+impl NativeEcsRuntime {
+    pub(crate) fn new(config: GeraConfig) -> Result<Self, GeraError> {
+        if config.fixed_hz == 0 {
+            return Err(GeraError::InvalidConfig(
+                "fixed_hz must be greater than 0".to_string(),
+            ));
+        }
+
+        let clock = FixedClock::new(config.fixed_hz);
+        let mut world = World::new();
+        world.insert_resource(ClockRes(clock));
+        world.insert_resource(GravityRes(config.gravity));
+        world.insert_resource(RegistryRes::default());
+        world.insert_resource(EntityMapRes {
+            next_id: 1,
+            gera_to_ecs: BTreeMap::new(),
+        });
+        world.insert_resource(CamerasRes::default());
+        world.insert_resource(LightsRes::default());
+        world.insert_resource(MechanicsRes::default());
+        world.insert_resource(InputQueueRes::default());
+        world.insert_resource(EventsRes::default());
+
+        let mut schedule = Schedule::new().with_shuffle_seed(config.schedule_shuffle_seed);
+        schedule
+            .add_system("apply_scheduled_inputs", &[], apply_scheduled_inputs)
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "execute_mechanics",
+                &["apply_scheduled_inputs"],
+                execute_mechanics,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "integrate_kinematics",
+                &["execute_mechanics"],
+                integrate_kinematics,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "sync_world_aabbs_and_registry",
+                &["integrate_kinematics"],
+                sync_world_aabbs_and_registry,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "advance_fixed_clock",
+                &["sync_world_aabbs_and_registry"],
+                advance_fixed_clock,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .build()
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+
+        let rng = WorldRng::new(config.seed);
+        Ok(Self {
+            world,
+            schedule,
+            config,
+            rng,
+            cached_clock: clock,
+        })
+    }
+
+    pub(crate) fn config(&self) -> &GeraConfig {
+        &self.config
+    }
+
+    pub(crate) fn world(&self) -> &World {
+        &self.world
+    }
+
+    pub(crate) fn spawn_entity(&mut self, spawn: EntitySpawn) -> Result<EntityId, GeraError> {
+        if spawn.name.trim().is_empty() {
+            return Err(GeraError::InvalidEntityName(spawn.name));
+        }
+
+        if self
+            .world
+            .get_resource::<RegistryRes>()
+            .and_then(|r| r.0.entity_by_name(&spawn.name))
+            .is_some()
+        {
+            return Err(GeraError::DuplicateEntityName(spawn.name));
+        }
+
+        let id = if let Some(map) = self.world.get_resource_mut::<EntityMapRes>() {
+            let id = EntityId(map.next_id);
+            map.next_id = map.next_id.saturating_add(1);
+            id
+        } else {
+            return Err(GeraError::InvalidConfig(
+                "missing EntityMapRes resource".to_string(),
+            ));
+        };
+
+        self.spawn_entity_with_id(id, spawn);
+        Ok(id)
+    }
+
+    fn spawn_entity_with_id(&mut self, id: EntityId, spawn: EntitySpawn) {
+        let world_aabb = spawn.local_aabb.transformed(&spawn.transform);
+        let comp_keys: Vec<String> = spawn.components.keys().cloned().collect();
+
+        let meta = GeraEntityMeta {
+            id,
+            name: spawn.name.clone(),
+            tags: spawn.tags.clone(),
+            transform3d: spawn.transform,
+            local_aabb: spawn.local_aabb,
+            world_aabb,
+            mesh: spawn.mesh,
+            material: spawn.material,
+            components: spawn.components,
+        };
+        let kin = GeraKinematics {
+            velocity: spawn.velocity,
+            dynamic: spawn.dynamic,
+            gravity_scale: spawn.gravity_scale,
+        };
+
+        let ecs_entity = self.world.spawn();
+        self.world.insert(ecs_entity, meta);
+        self.world.insert(ecs_entity, kin);
+
+        if let Some(map) = self.world.get_resource_mut::<EntityMapRes>() {
+            map.gera_to_ecs.insert(id, ecs_entity);
+        }
+        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
+            reg.0.register(
+                id,
+                spawn.name,
+                &spawn.tags,
+                comp_keys,
+                spawn.transform.position,
+            );
+        }
+    }
+
+    pub(crate) fn despawn_entity(&mut self, id: EntityId) -> Result<(), GeraError> {
+        let ecs_entity = self
+            .world
+            .get_resource_mut::<EntityMapRes>()
+            .and_then(|map| map.gera_to_ecs.remove(&id))
+            .ok_or(GeraError::EntityNotFound(id))?;
+
+        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
+            reg.0.unregister(id);
+        }
+
+        let _ = self.world.despawn(ecs_entity);
+        Ok(())
+    }
+
+    pub(crate) fn set_entity_transform(
+        &mut self,
+        id: EntityId,
+        transform: Transform3d,
+    ) -> Result<(), GeraError> {
+        let ecs_entity = self
+            .world
+            .get_resource::<EntityMapRes>()
+            .and_then(|map| map.gera_to_ecs.get(&id).copied())
+            .ok_or(GeraError::EntityNotFound(id))?;
+
+        let meta = self
+            .world
+            .get_mut::<GeraEntityMeta>(ecs_entity)
+            .ok_or(GeraError::EntityNotFound(id))?;
+        meta.transform3d = transform;
+        meta.world_aabb = meta.local_aabb.transformed(&transform);
+
+        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
+            reg.0.update_position(id, transform.position);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_entity_velocity(
+        &mut self,
+        id: EntityId,
+        velocity: Option<[f32; 3]>,
+    ) -> Result<(), GeraError> {
+        let ecs_entity = self
+            .world
+            .get_resource::<EntityMapRes>()
+            .and_then(|map| map.gera_to_ecs.get(&id).copied())
+            .ok_or(GeraError::EntityNotFound(id))?;
+
+        let kin = self
+            .world
+            .get_mut::<GeraKinematics>(ecs_entity)
+            .ok_or(GeraError::EntityNotFound(id))?;
+        kin.velocity = velocity;
+        Ok(())
+    }
+
+    pub(crate) fn set_entity_component(
+        &mut self,
+        id: EntityId,
+        key: String,
+        value: serde_json::Value,
+    ) -> Result<(), GeraError> {
+        let ecs_entity = self
+            .world
+            .get_resource::<EntityMapRes>()
+            .and_then(|map| map.gera_to_ecs.get(&id).copied())
+            .ok_or(GeraError::EntityNotFound(id))?;
+
+        let meta = self
+            .world
+            .get_mut::<GeraEntityMeta>(ecs_entity)
+            .ok_or(GeraError::EntityNotFound(id))?;
+        meta.components.insert(key.clone(), value);
+
+        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
+            reg.0.add_component_key(id, key);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn spawn_camera(&mut self, camera: CameraSnapshot) -> Result<(), GeraError> {
+        if let Some(cams) = self.world.get_resource_mut::<CamerasRes>() {
+            if cams.0.iter().any(|c| c.name == camera.name) {
+                return Err(GeraError::DuplicateCameraName(camera.name));
+            }
+            cams.0.push(camera);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn spawn_light(&mut self, light: LightSnapshot) -> Result<(), GeraError> {
+        if let Some(lights) = self.world.get_resource_mut::<LightsRes>() {
+            if lights.0.iter().any(|l| l.name == light.name) {
+                return Err(GeraError::DuplicateLightName(light.name));
+            }
+            lights.0.push(light);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn register_mechanic(&mut self, mechanic: MechanicSpec) {
+        if let Some(mechs) = self.world.get_resource_mut::<MechanicsRes>() {
+            mechs.0.push(mechanic);
+        }
+    }
+
+    pub(crate) fn mechanics(&self) -> &[MechanicSpec] {
+        self.world
+            .get_resource::<MechanicsRes>()
+            .map(|m| m.0.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub(crate) fn inject_input(&mut self, event: InputEvent) {
+        let current_tick = self
+            .world
+            .get_resource::<ClockRes>()
+            .map(|c| c.0.tick)
+            .unwrap_or(0);
+        if let Some(queue) = self.world.get_resource_mut::<InputQueueRes>() {
+            if event.tick <= current_tick {
+                queue.log.push(event.clone());
+                if event.pressed {
+                    queue.active.insert(event.action.clone(), event);
+                } else {
+                    queue.active.remove(&event.action);
+                }
+            } else {
+                queue.pending.push(event);
+            }
+        }
+    }
+
+    pub(crate) fn active_inputs(&self) -> &BTreeMap<String, InputEvent> {
+        self.world
+            .get_resource::<InputQueueRes>()
+            .map(|q| &q.active)
+            .unwrap_or(&EMPTY_INPUTS)
+    }
+
+    pub(crate) fn input_log(&self) -> &[InputEvent] {
+        self.world
+            .get_resource::<InputQueueRes>()
+            .map(|q| q.log.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub(crate) fn emitted_events(&self) -> &[EmittedEvent] {
+        self.world
+            .get_resource::<EventsRes>()
+            .map(|e| e.0.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub(crate) fn step_tick(&mut self) {
+        let _ = self.schedule.run(&mut self.world);
+        if let Some(clock) = self.world.get_resource::<ClockRes>() {
+            self.cached_clock = clock.0;
+        }
+    }
+
+    pub(crate) fn clock(&self) -> &FixedClock {
+        self.world
+            .get_resource::<ClockRes>()
+            .map(|c| &c.0)
+            .unwrap_or(&self.cached_clock)
+    }
+
+    pub(crate) fn rng(&mut self) -> &mut WorldRng {
+        &mut self.rng
+    }
+
+    pub(crate) fn registry(&self) -> &SemanticRegistry {
+        self.world
+            .get_resource::<RegistryRes>()
+            .map(|r| &r.0)
+            .unwrap_or(&EMPTY_REGISTRY)
+    }
+
+    pub(crate) fn entity_snapshot(&self, id: EntityId) -> Option<EntitySnapshot> {
+        let ecs_entity = self
+            .world
+            .get_resource::<EntityMapRes>()?
+            .gera_to_ecs
+            .get(&id)
+            .copied()?;
+
+        let meta = self.world.get::<GeraEntityMeta>(ecs_entity)?;
+        let kin = self.world.get::<GeraKinematics>(ecs_entity)?;
+
+        Some(EntitySnapshot {
+            id: meta.id,
+            name: meta.name.clone(),
+            tags: meta.tags.clone(),
+            transform: meta.transform3d,
+            world_position: meta.transform3d.position,
+            local_aabb: meta.local_aabb,
+            world_aabb: meta.world_aabb,
+            velocity: kin.velocity,
+            dynamic: kin.dynamic,
+            mesh: meta.mesh.clone(),
+            material: meta.material.clone(),
+            components: meta.components.clone(),
+        })
+    }
+
+    pub(crate) fn world_snapshot(&self) -> WorldSnapshot {
+        let clock = *self.clock();
+        let gravity = self
+            .world
+            .get_resource::<GravityRes>()
+            .map(|g| g.0)
+            .unwrap_or(self.config.gravity);
+
+        let mut entities = Vec::new();
+        if let Some(entity_map) = self.world.get_resource::<EntityMapRes>() {
+            entities.reserve(entity_map.gera_to_ecs.len());
+            for &id in entity_map.gera_to_ecs.keys() {
+                if let Some(snap) = self.entity_snapshot(id) {
+                    entities.push(snap);
+                }
+            }
+        }
+
+        let cameras = self
+            .world
+            .get_resource::<CamerasRes>()
+            .map(|c| c.0.clone())
+            .unwrap_or_default();
+        let lights = self
+            .world
+            .get_resource::<LightsRes>()
+            .map(|l| l.0.clone())
+            .unwrap_or_default();
+
+        WorldSnapshot {
+            clock,
+            seed: self.config.seed,
+            gravity,
+            entities,
+            cameras,
+            lights,
+        }
+    }
+
+    pub(crate) fn save_checkpoint(&self) -> WorldCheckpoint {
+        let clock = *self.clock();
+        let gravity = self
+            .world
+            .get_resource::<GravityRes>()
+            .map(|g| g.0)
+            .unwrap_or(self.config.gravity);
+
+        let mut entities = Vec::new();
+        let mut next_entity_id = 1;
+        if let Some(entity_map) = self.world.get_resource::<EntityMapRes>() {
+            next_entity_id = entity_map.next_id;
+            entities.reserve(entity_map.gera_to_ecs.len());
+            for (&id, &ecs_entity) in &entity_map.gera_to_ecs {
+                if let (Some(meta), Some(kin)) = (
+                    self.world.get::<GeraEntityMeta>(ecs_entity),
+                    self.world.get::<GeraKinematics>(ecs_entity),
+                ) {
+                    entities.push(EntityCheckpoint {
+                        id,
+                        name: meta.name.clone(),
+                        tags: meta.tags.clone(),
+                        transform: meta.transform3d,
+                        local_aabb: meta.local_aabb,
+                        velocity: kin.velocity,
+                        dynamic: kin.dynamic,
+                        gravity_scale: kin.gravity_scale,
+                        mesh: meta.mesh.clone(),
+                        material: meta.material.clone(),
+                        components: meta.components.clone(),
+                    });
+                }
+            }
+        }
+
+        let cameras = self
+            .world
+            .get_resource::<CamerasRes>()
+            .map(|c| c.0.clone())
+            .unwrap_or_default();
+        let lights = self
+            .world
+            .get_resource::<LightsRes>()
+            .map(|l| l.0.clone())
+            .unwrap_or_default();
+        let mechanics = self.mechanics().to_vec();
+        let (pending_inputs, active_inputs, input_log) = self
+            .world
+            .get_resource::<InputQueueRes>()
+            .map(|q| (q.pending.clone(), q.active.clone(), q.log.clone()))
+            .unwrap_or_default();
+        let emitted_events = self.emitted_events().to_vec();
+
+        WorldCheckpoint {
+            config: self.config,
+            clock,
+            gravity,
+            rng: self.rng.clone(),
+            next_entity_id,
+            entities,
+            cameras,
+            lights,
+            mechanics,
+            pending_inputs,
+            active_inputs,
+            input_log,
+            emitted_events,
+        }
+    }
+
+    pub(crate) fn restore_checkpoint(&mut self, cp: &WorldCheckpoint) -> Result<(), GeraError> {
+        self.world.clear_entities();
+
+        if let Some(map) = self.world.get_resource_mut::<EntityMapRes>() {
+            map.gera_to_ecs.clear();
+            map.next_id = cp.next_entity_id;
+        }
+        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
+            reg.0 = SemanticRegistry::default();
+        }
+        if let Some(clock) = self.world.get_resource_mut::<ClockRes>() {
+            clock.0 = cp.clock;
+        }
+        if let Some(grav) = self.world.get_resource_mut::<GravityRes>() {
+            grav.0 = cp.gravity;
+        }
+        if let Some(cams) = self.world.get_resource_mut::<CamerasRes>() {
+            cams.0 = cp.cameras.clone();
+        }
+        if let Some(lights) = self.world.get_resource_mut::<LightsRes>() {
+            lights.0 = cp.lights.clone();
+        }
+        if let Some(mechs) = self.world.get_resource_mut::<MechanicsRes>() {
+            mechs.0 = cp.mechanics.clone();
+        }
+        if let Some(iq) = self.world.get_resource_mut::<InputQueueRes>() {
+            iq.pending = cp.pending_inputs.clone();
+            iq.active = cp.active_inputs.clone();
+            iq.log = cp.input_log.clone();
+        }
+        if let Some(ev) = self.world.get_resource_mut::<EventsRes>() {
+            ev.0 = cp.emitted_events.clone();
+        }
+
+        self.config = cp.config;
+        self.rng = cp.rng.clone();
+        self.cached_clock = cp.clock;
+
+        for ent in &cp.entities {
+            self.spawn_entity_with_id(
+                ent.id,
+                EntitySpawn {
+                    name: ent.name.clone(),
+                    tags: ent.tags.clone(),
+                    transform: ent.transform,
+                    local_aabb: ent.local_aabb,
+                    velocity: ent.velocity,
+                    dynamic: ent.dynamic,
+                    gravity_scale: ent.gravity_scale,
+                    mesh: ent.mesh.clone(),
+                    material: ent.material.clone(),
+                    components: ent.components.clone(),
+                },
+            );
+        }
+
+        Ok(())
+    }
+}
+
+fn apply_scheduled_inputs(world: &mut World) {
+    let current_tick = world
+        .get_resource::<ClockRes>()
+        .map(|c| c.0.tick)
+        .unwrap_or(0);
+    let Some(queue) = world.get_resource_mut::<InputQueueRes>() else {
+        return;
+    };
+
+    if queue.pending.is_empty() {
+        return;
+    }
+
+    let mut still_pending = Vec::new();
+    let mut to_activate = Vec::new();
+    for ev in queue.pending.drain(..) {
+        if ev.tick <= current_tick {
+            to_activate.push(ev);
+        } else {
+            still_pending.push(ev);
+        }
+    }
+    queue.pending = still_pending;
+
+    for ev in to_activate {
+        queue.log.push(ev.clone());
+        if ev.pressed {
+            queue.active.insert(ev.action.clone(), ev);
+        } else {
+            queue.active.remove(&ev.action);
+        }
+    }
+}
+
+fn execute_mechanics(world: &mut World) {
+    let tick = world
+        .get_resource::<ClockRes>()
+        .map(|c| c.0.tick)
+        .unwrap_or(0);
+
+    let Some(mechs_res) = world.remove_resource::<MechanicsRes>() else {
+        return;
+    };
+    if mechs_res.0.is_empty() {
+        world.insert_resource(mechs_res);
+        return;
+    }
+
+    let Some(inputs_res) = world.remove_resource::<InputQueueRes>() else {
+        world.insert_resource(mechs_res);
+        return;
+    };
+    let Some(mut reg_res) = world.remove_resource::<RegistryRes>() else {
+        world.insert_resource(inputs_res);
+        world.insert_resource(mechs_res);
+        return;
+    };
+    let Some(entity_map_res) = world.remove_resource::<EntityMapRes>() else {
+        world.insert_resource(reg_res);
+        world.insert_resource(inputs_res);
+        world.insert_resource(mechs_res);
+        return;
+    };
+    let Some(mut events_res) = world.remove_resource::<EventsRes>() else {
+        world.insert_resource(entity_map_res);
+        world.insert_resource(reg_res);
+        world.insert_resource(inputs_res);
+        world.insert_resource(mechs_res);
+        return;
+    };
+
+    for mech in &mechs_res.0 {
+        if !mech.enabled {
+            continue;
+        }
+
+        let triggered = match &mech.trigger {
+            TriggerSpec::OnTick => true,
+            TriggerSpec::OnInput { action, selector } => {
+                let is_active = inputs_res.active.get(action).is_some_and(|ev| ev.pressed);
+                if !is_active {
+                    false
+                } else if let Some(sel_str) = selector {
+                    Selector::parse(sel_str)
+                        .map(|sel| !reg_res.0.query(&sel).is_empty())
+                        .unwrap_or(false)
+                } else {
+                    true
+                }
+            }
+            TriggerSpec::OnContact { .. } | TriggerSpec::OnNear { .. } => false,
+        };
+
+        if !triggered {
+            continue;
+        }
+
+        for action in &mech.actions {
+            match action {
+                ActionSpec::Move { target, velocity } => {
+                    if let Ok(sel) = Selector::parse(target) {
+                        for id in reg_res.0.query(&sel) {
+                            if let Some(&ecs_e) = entity_map_res.gera_to_ecs.get(&id)
+                                && let Some(kin) = world.get_mut::<GeraKinematics>(ecs_e)
+                            {
+                                kin.velocity = Some(*velocity);
+                            }
+                        }
+                    }
+                }
+                ActionSpec::ApplyImpulse { target, impulse } => {
+                    if let Ok(sel) = Selector::parse(target) {
+                        for id in reg_res.0.query(&sel) {
+                            if let Some(&ecs_e) = entity_map_res.gera_to_ecs.get(&id)
+                                && let Some(kin) = world.get_mut::<GeraKinematics>(ecs_e)
+                            {
+                                let mut v = kin.velocity.unwrap_or([0.0, 0.0, 0.0]);
+                                v[0] += impulse[0];
+                                v[1] += impulse[1];
+                                v[2] += impulse[2];
+                                kin.velocity = Some(v);
+                            }
+                        }
+                    }
+                }
+                ActionSpec::SetComponent {
+                    target,
+                    component,
+                    value,
+                } => {
+                    if let Ok(sel) = Selector::parse(target) {
+                        let matched = reg_res.0.query(&sel);
+                        for id in matched {
+                            if let Some(&ecs_e) = entity_map_res.gera_to_ecs.get(&id)
+                                && let Some(meta) = world.get_mut::<GeraEntityMeta>(ecs_e)
+                            {
+                                meta.components.insert(component.clone(), value.clone());
+                                reg_res.0.add_component_key(id, component.clone());
+                            }
+                        }
+                    }
+                }
+                ActionSpec::EmitEvent { name, payload } => {
+                    events_res.0.push(EmittedEvent {
+                        tick,
+                        name: name.clone(),
+                        payload: payload.clone(),
+                    });
+                }
+                ActionSpec::Spawn { .. } | ActionSpec::Despawn { .. } => {}
+            }
+        }
+    }
+
+    world.insert_resource(events_res);
+    world.insert_resource(entity_map_res);
+    world.insert_resource(reg_res);
+    world.insert_resource(inputs_res);
+    world.insert_resource(mechs_res);
+}
+
+fn integrate_kinematics(world: &mut World) {
+    let dt = world
+        .get_resource::<ClockRes>()
+        .map(|c| c.0.dt_secs)
+        .unwrap_or(1.0 / 60.0);
+    let g = world
+        .get_resource::<GravityRes>()
+        .map(|gr| gr.0)
+        .unwrap_or([0.0, -9.81, 0.0]);
+
+    world.for_each_mut_2::<GeraEntityMeta, GeraKinematics, _>(|_e, meta, kin| {
+        if !kin.dynamic && kin.velocity.is_none() {
+            return;
+        }
+
+        let mut vel = kin.velocity.unwrap_or([0.0, 0.0, 0.0]);
+        if kin.dynamic {
+            vel[0] += g[0] * kin.gravity_scale * dt;
+            vel[1] += g[1] * kin.gravity_scale * dt;
+            vel[2] += g[2] * kin.gravity_scale * dt;
+            kin.velocity = Some(vel);
+        }
+
+        meta.transform3d.position[0] += vel[0] * dt;
+        meta.transform3d.position[1] += vel[1] * dt;
+        meta.transform3d.position[2] += vel[2] * dt;
+    });
+}
+
+fn sync_world_aabbs_and_registry(world: &mut World) {
+    let Some(mut reg_res) = world.remove_resource::<RegistryRes>() else {
+        return;
+    };
+
+    if let Some(metas) = world.storage_mut::<GeraEntityMeta>() {
+        for meta in metas.as_mut_slice() {
+            meta.world_aabb = meta.local_aabb.transformed(&meta.transform3d);
+            reg_res.0.update_position(meta.id, meta.transform3d.position);
+        }
+    }
+
+    world.insert_resource(reg_res);
+}
+
+fn advance_fixed_clock(world: &mut World) {
+    if let Some(clock) = world.get_resource_mut::<ClockRes>() {
+        clock.0.advance_one_tick();
+    }
+}

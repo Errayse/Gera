@@ -3,7 +3,7 @@ use std::io::BufWriter;
 use std::path::Path;
 use std::sync::mpsc;
 
-use bevy_math::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use gera_math::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use bytemuck::{Pod, Zeroable};
 use gera_core::{Aabb3d, EntityId, EntitySnapshot, Transform3d, WorldSnapshot};
 use gera_inspect::snapshot_matches_selector;

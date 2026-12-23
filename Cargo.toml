@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/gera-math",
+    "crates/gera-jobs",
+    "crates/gera-ecs",
     "crates/gera-schema",
     "crates/gera-core",
     "crates/gera-scene",
@@ -11,20 +14,16 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97.1"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Errayse/Gera"
 
 [workspace.dependencies]
-bevy_app = "0.20.1"
-bevy_ecs = { version = "0.20.1", features = ["debug"] }
-bevy_math = "0.20.1"
-bevy_time = "0.20.1"
-bevy_transform = "0.20.1"
 bytemuck = { version = "1.25", features = ["derive"] }
 clap = { version = "4.6", features = ["derive"] }
+glam = { version = "0.33.12", features = ["serde"] }
 png = "0.18"
 pollster = "1.0"
 rand_chacha = "0.10.1"

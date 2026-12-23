@@ -1,0 +1,13 @@
+[package]
+name = "gera-ecs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-dependency, pure-Rust Data-Oriented SoA ECS kernel for Gera (generational Entity, SparseSet, Resources, deterministic DAG Schedule)"
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-mod bevy_adapter;
+mod native_runtime;
 pub mod clock;
 pub mod registry;
 pub mod rng;
@@ -10,9 +10,11 @@ use gera_schema::{MechanicSpec, Selector};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::bevy_adapter::BevyHeadlessAdapter;
+use crate::native_runtime::NativeEcsRuntime;
 
 pub use clock::FixedClock;
+pub use gera_jobs::{JobMode, JobPool};
+pub use gera_math;
 pub use registry::SemanticRegistry;
 pub use rng::WorldRng;
 pub use types::{
@@ -26,7 +28,7 @@ pub struct GeraConfig {
     pub fixed_hz: u16,
     pub seed: u64,
     pub gravity: [f32; 3],
-    /// Optional Bevy 0.20.1 `ScheduleBuildSettings::shuffle_seed` for schedule randomization tests.
+    /// Optional deterministic `gera-ecs` DAG `Schedule` shuffle seed for schedule randomization tests.
     #[serde(default)]
     pub schedule_shuffle_seed: Option<u64>,
 }
@@ -59,16 +61,20 @@ pub enum GeraError {
     EntityNotFound(EntityId),
 }
 
-/// Stable facade over the internal headless Bevy 0.20.1 runtime.
+/// Deterministic headless runtime powered natively by `gera-ecs` (zero Bevy dependencies).
 pub struct GeraApp {
-    adapter: BevyHeadlessAdapter,
+    runtime: NativeEcsRuntime,
+    job_pool: JobPool,
 }
 
 impl GeraApp {
     /// Create a headless deterministic Gera runtime with the given configuration.
     pub fn headless(config: GeraConfig) -> Result<Self, GeraError> {
-        let adapter = BevyHeadlessAdapter::new(config)?;
-        Ok(Self { adapter })
+        let runtime = NativeEcsRuntime::new(config)?;
+        Ok(Self {
+            runtime,
+            job_pool: JobPool::deterministic(),
+        })
     }
 
     /// Create a headless runtime with default settings (60 Hz, seed 0, Earth gravity).
@@ -77,15 +83,25 @@ impl GeraApp {
     }
 
     pub fn config(&self) -> &GeraConfig {
-        self.adapter.config()
+        self.runtime.config()
+    }
+
+    /// Access the deterministic/parallel job pool owned by this runtime.
+    pub fn job_pool(&self) -> &JobPool {
+        &self.job_pool
+    }
+
+    /// Direct read-only access to the underlying `gera-ecs` SoA `World`.
+    pub fn ecs_world(&self) -> &gera_ecs::World {
+        self.runtime.world()
     }
 
     pub fn spawn_entity(&mut self, spawn: EntitySpawn) -> Result<EntityId, GeraError> {
-        self.adapter.spawn_entity(spawn)
+        self.runtime.spawn_entity(spawn)
     }
 
     pub fn despawn_entity(&mut self, id: EntityId) -> Result<(), GeraError> {
-        self.adapter.despawn_entity(id)
+        self.runtime.despawn_entity(id)
     }
 
     pub fn set_entity_transform(
@@ -93,7 +109,7 @@ impl GeraApp {
         id: EntityId,
         transform: Transform3d,
     ) -> Result<(), GeraError> {
-        self.adapter.set_entity_transform(id, transform)
+        self.runtime.set_entity_transform(id, transform)
     }
 
     pub fn set_entity_velocity(
@@ -101,7 +117,7 @@ impl GeraApp {
         id: EntityId,
         velocity: Option<[f32; 3]>,
     ) -> Result<(), GeraError> {
-        self.adapter.set_entity_velocity(id, velocity)
+        self.runtime.set_entity_velocity(id, velocity)
     }
 
     pub fn set_entity_component(
@@ -110,94 +126,94 @@ impl GeraApp {
         key: impl Into<String>,
         value: serde_json::Value,
     ) -> Result<(), GeraError> {
-        self.adapter.set_entity_component(id, key.into(), value)
+        self.runtime.set_entity_component(id, key.into(), value)
     }
 
     pub fn spawn_camera(&mut self, camera: CameraSnapshot) -> Result<(), GeraError> {
-        self.adapter.spawn_camera(camera)
+        self.runtime.spawn_camera(camera)
     }
 
     pub fn spawn_light(&mut self, light: LightSnapshot) -> Result<(), GeraError> {
-        self.adapter.spawn_light(light)
+        self.runtime.spawn_light(light)
     }
 
-    /// Register a declarative gameplay mechanic rule to execute during `FixedUpdate`.
+    /// Register a declarative gameplay mechanic rule to execute during fixed simulation ticks.
     pub fn register_mechanic(&mut self, mechanic: MechanicSpec) {
-        self.adapter.register_mechanic(mechanic);
+        self.runtime.register_mechanic(mechanic);
     }
 
     pub fn mechanics(&self) -> &[MechanicSpec] {
-        self.adapter.mechanics()
+        self.runtime.mechanics()
     }
 
     /// Inject a deterministic input event. If `event.tick <= current_tick`, it activates immediately;
     /// otherwise it is queued and activated when the simulation reaches `event.tick`.
     pub fn inject_input(&mut self, event: InputEvent) {
-        self.adapter.inject_input(event);
+        self.runtime.inject_input(event);
     }
 
     /// Currently active input states keyed by action name.
     pub fn active_inputs(&self) -> &BTreeMap<String, InputEvent> {
-        self.adapter.active_inputs()
+        self.runtime.active_inputs()
     }
 
     /// Full chronological log of activated input events.
     pub fn input_log(&self) -> &[InputEvent] {
-        self.adapter.input_log()
+        self.runtime.input_log()
     }
 
     /// Gameplay events emitted by mechanics.
     pub fn emitted_events(&self) -> &[EmittedEvent] {
-        self.adapter.emitted_events()
+        self.runtime.emitted_events()
     }
 
     /// Advance the simulation by exactly one deterministic fixed tick.
     pub fn step_tick(&mut self) {
-        self.adapter.step_tick();
+        self.runtime.step_tick();
     }
 
     /// Advance the simulation by `n` deterministic fixed ticks.
     pub fn step_ticks(&mut self, n: u64) {
         for _ in 0..n {
-            self.adapter.step_tick();
+            self.runtime.step_tick();
         }
     }
 
     pub fn query_selector(&self, selector: &Selector) -> Vec<EntityId> {
-        self.adapter.registry().query(selector)
+        self.runtime.registry().query(selector)
     }
 
     pub fn entity_by_name(&self, name: &str) -> Option<EntityId> {
-        self.adapter.registry().entity_by_name(name)
+        self.runtime.registry().entity_by_name(name)
     }
 
     pub fn entity_snapshot(&self, id: EntityId) -> Option<EntitySnapshot> {
-        self.adapter.entity_snapshot(id)
+        self.runtime.entity_snapshot(id)
     }
 
     pub fn snapshot(&self) -> WorldSnapshot {
-        self.adapter.world_snapshot()
+        self.runtime.world_snapshot()
     }
 
     /// Save a complete transactional checkpoint of the world state.
     pub fn save_checkpoint(&self) -> WorldCheckpoint {
-        self.adapter.save_checkpoint()
+        self.runtime.save_checkpoint()
     }
 
     /// Restore the world state from a previously saved checkpoint.
     pub fn restore_checkpoint(&mut self, cp: &WorldCheckpoint) -> Result<(), GeraError> {
-        self.adapter.restore_checkpoint(cp)
+        self.runtime.restore_checkpoint(cp)
     }
 
     pub fn clock(&self) -> &FixedClock {
-        self.adapter.clock()
+        self.runtime.clock()
     }
 
     pub fn rng(&mut self) -> &mut WorldRng {
-        self.adapter.rng()
+        self.runtime.rng()
     }
 
     pub fn entity_count(&self) -> usize {
-        self.adapter.registry().len()
+        self.runtime.registry().len()
     }
 }

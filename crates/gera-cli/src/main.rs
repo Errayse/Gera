@@ -1,3 +1,4 @@
+mod bench;
 mod spec_docs;
 
 use std::fs;
@@ -37,7 +38,7 @@ enum Command {
         #[arg(long)]
         json_schema: bool,
     },
-    /// Statically validate a Gera scene, project, or test file (< 100 ms, no Bevy/wgpu startup)
+    /// Statically validate a Gera scene, project, or test file (< 100 ms, no ECS/wgpu startup)
     Validate {
         /// Path to a .json or .ron spec file
         path: PathBuf,
@@ -135,7 +136,7 @@ enum Command {
     Test {
         /// Path to a .test.json or .test.ron file
         test_file: PathBuf,
-        /// Re-run with Bevy 0.20.1 ScheduleBuildSettings::shuffle_seed to catch ordering bugs
+        /// Re-run with gera-ecs Schedule shuffle_seed to catch ordering bugs
         #[arg(long)]
         randomize_schedule: bool,
         /// Number of randomized schedule seeds to run when --randomize-schedule is set
@@ -149,6 +150,15 @@ enum Command {
     SchemaExport {
         #[arg(long, default_value = "schemas")]
         out_dir: PathBuf,
+    },
+    /// Run native gera-ecs + gera-jobs + GeraApp performance benchmark and emit JSON report
+    Bench {
+        /// Number of entities for SoA ECS spawn/iter/despawn benchmark
+        #[arg(long, default_value_t = 100_000)]
+        entities: usize,
+        /// Number of simulation ticks to average
+        #[arg(long, default_value_t = 100)]
+        ticks: usize,
     },
 }
 
@@ -236,6 +246,7 @@ fn main() -> ExitCode {
             json,
         } => run_test_cmd(&test_file, randomize_schedule, schedule_seeds, json),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
+        Command::Bench { entities, ticks } => run_bench_cmd(entities, ticks),
     }
 }
 
@@ -754,4 +765,18 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
 
     println!("Exported 3 JSON schemas to {}", out_dir.display());
     ExitCode::SUCCESS
+}
+
+fn run_bench_cmd(entities: usize, ticks: usize) -> ExitCode {
+    let report = bench::run_benchmark(entities, ticks);
+    match serde_json::to_string_pretty(&report) {
+        Ok(json) => {
+            println!("{json}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("failed to serialize benchmark report: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
