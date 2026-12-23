@@ -17,6 +17,8 @@ pub enum HeadlessError {
     DeviceRequest(String),
     #[error("failed to read back offscreen render target: {0}")]
     Readback(String),
+    #[error("render backend error: {0}")]
+    Render(String),
     #[error("camera '{0}' not found in scene snapshot")]
     CameraNotFound(String),
     #[error("invalid focus selector: {0}")]
@@ -25,4 +27,15 @@ pub enum HeadlessError {
     PngEncode(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<gera_render::RenderError> for HeadlessError {
+    fn from(err: gera_render::RenderError) -> Self {
+        match err {
+            gera_render::RenderError::AdapterNotFound(m) => Self::AdapterNotFound(m),
+            gera_render::RenderError::DeviceRequest(m) => Self::DeviceRequest(m),
+            gera_render::RenderError::Readback(m) => Self::Readback(m),
+            other => Self::Render(other.to_string()),
+        }
+    }
 }

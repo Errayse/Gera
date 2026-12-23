@@ -19,6 +19,7 @@ gera-headless = { path = "../gera-headless" }
 gera-inspect = { path = "../gera-inspect" }
 gera-jobs = { path = "../gera-jobs" }
 gera-math = { path = "../gera-math" }
+gera-render = { path = "../gera-render" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
 gera-test = { path = "../gera-test" }

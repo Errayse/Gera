@@ -5,20 +5,19 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Autonomous wgpu 30 + gera-math + Lavapipe offscreen headless renderer for Gera (single-view & 4-view quad PNG + manifest)"
+description = "Autonomous wgpu 30 + gera-render + Lavapipe offscreen headless renderer for Gera (single-view & 4-view quad PNG + manifest)"
 
 [dependencies]
 bytemuck.workspace = true
 gera-core = { path = "../gera-core" }
 gera-inspect = { path = "../gera-inspect" }
 gera-math = { path = "../gera-math" }
+gera-render = { path = "../gera-render" }
 gera-schema = { path = "../gera-schema" }
 png.workspace = true
-pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-wgpu.workspace = true
 
 [dev-dependencies]
 gera-scene = { path = "../gera-scene" }

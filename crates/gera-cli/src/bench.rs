@@ -5,7 +5,11 @@ use std::time::Instant;
 use gera_core::{EntitySpawn, GeraApp, Transform3d};
 use gera_ecs::World;
 use gera_jobs::JobPool;
-use gera_math::Vec3;
+use gera_math::{Mat4, Quat, Vec3};
+use gera_render::{
+    CameraSpec, GeraRenderOptions, GeraRenderer, PrimitiveMesh, RenderInstance, RenderLight,
+    RenderMaterial, RenderSceneInput,
+};
 use serde::Serialize;
 
 #[derive(Clone, Copy)]
@@ -13,6 +17,22 @@ struct Pos(Vec3);
 
 #[derive(Clone, Copy)]
 struct Vel(Vec3);
+
+#[derive(Debug, Serialize)]
+pub struct RenderGpuDrivenBench {
+    pub width: u32,
+    pub height: u32,
+    pub total_instances: u32,
+    pub visible_instances: u32,
+    pub culled_instances: u32,
+    pub indirect_draw_calls: u32,
+    pub meshlet_count: u32,
+    pub csm_cascades: u32,
+    pub hiz_mips: u32,
+    pub frame_time_ms: f64,
+    pub adapter_name: String,
+    pub backend: String,
+}
 
 #[derive(Debug, Serialize)]
 pub struct BenchReport {
@@ -33,6 +53,7 @@ pub struct BenchReport {
     pub binary_bytes: Option<u64>,
     pub cargo_lock_packages: Option<usize>,
     pub bevy_packages: Option<usize>,
+    pub render_gpu_driven: Option<RenderGpuDrivenBench>,
 }
 
 fn read_proc_rss_kb() -> (u64, u64) {
@@ -72,6 +93,129 @@ fn inspect_cargo_lock() -> (Option<usize>, Option<usize>) {
         }
     }
     (None, None)
+}
+
+fn run_gpu_driven_10k_bench() -> Option<RenderGpuDrivenBench> {
+    let mut renderer = GeraRenderer::new().ok()?;
+    let materials = vec![
+        RenderMaterial {
+            base_color: [0.24, 0.28, 0.34, 1.0],
+            roughness: 0.85,
+            metallic: 0.05,
+            ..Default::default()
+        },
+        RenderMaterial {
+            base_color: [0.85, 0.32, 0.20, 1.0],
+            roughness: 0.35,
+            metallic: 0.2,
+            ..Default::default()
+        },
+        RenderMaterial {
+            base_color: [0.22, 0.68, 0.88, 1.0],
+            roughness: 0.25,
+            metallic: 0.8,
+            ..Default::default()
+        },
+        RenderMaterial {
+            base_color: [0.35, 0.78, 0.42, 1.0],
+            roughness: 0.55,
+            metallic: 0.1,
+            ..Default::default()
+        },
+        RenderMaterial {
+            base_color: [0.92, 0.74, 0.22, 1.0],
+            roughness: 0.30,
+            metallic: 0.7,
+            ..Default::default()
+        },
+    ];
+
+    let mut instances = Vec::with_capacity(10_000);
+    // Ground plane
+    instances.push(RenderInstance {
+        model: Mat4::from_scale_rotation_translation(
+            Vec3::new(120.0, 1.0, 120.0),
+            Quat::IDENTITY,
+            Vec3::new(0.0, -0.5, 0.0),
+        ),
+        bounds_sphere: [0.0, -0.5, 0.0, 85.0],
+        mesh: PrimitiveMesh::Plane,
+        material_id: 0,
+        entity_id: 0,
+        flags: 0,
+    });
+
+    let prims = [
+        PrimitiveMesh::Cube,
+        PrimitiveMesh::Sphere,
+        PrimitiveMesh::Cylinder,
+        PrimitiveMesh::Capsule,
+    ];
+    for i in 0..9_999u32 {
+        let gx = (i % 100) as f32 - 50.0;
+        let gz = (i / 100) as f32 - 30.0;
+        instances.push(RenderInstance {
+            model: Mat4::from_scale_rotation_translation(
+                Vec3::splat(0.55),
+                Quat::IDENTITY,
+                Vec3::new(gx * 2.2, 0.3 + (i % 4) as f32 * 0.2, gz * 2.2),
+            ),
+            bounds_sphere: [0.0; 4],
+            mesh: prims[(i as usize) % prims.len()],
+            material_id: 1 + (i % 4),
+            entity_id: 1 + i,
+            flags: 0,
+        });
+    }
+
+    let scene = RenderSceneInput {
+        instances,
+        materials,
+        lights: vec![RenderLight {
+            pos_or_dir: [-0.45, -1.0, -0.35, 0.0],
+            color: [1.0, 0.97, 0.92],
+            intensity: 2.2,
+        }],
+        camera: CameraSpec {
+            position: Vec3::new(0.0, 8.0, 18.0),
+            target: Vec3::new(0.0, 1.0, 0.0),
+            up: Vec3::Y,
+            fov_deg: 50.0,
+            near: 0.1,
+            far: 200.0,
+        },
+        clear_color: [0.08, 0.10, 0.14, 1.0],
+    };
+
+    let opts = GeraRenderOptions {
+        width: 320,
+        height: 240,
+        enable_shadows: true,
+        enable_frustum_culling: true,
+        enable_hiz: true,
+        shadow_map_size: 512,
+        csm_cascades: 3,
+    };
+
+    // Warm up once, then measure steady-state GPU-driven frame
+    let _ = renderer.render_scene(&scene, &opts).ok()?;
+    let target = renderer.render_scene(&scene, &opts).ok()?;
+    let s = target.stats;
+
+    Some(RenderGpuDrivenBench {
+        width: target.width,
+        height: target.height,
+        total_instances: s.total_instances,
+        visible_instances: s.visible_instances,
+        culled_instances: s.culled_instances,
+        indirect_draw_calls: s.indirect_draw_calls,
+        meshlet_count: s.meshlet_count,
+        csm_cascades: s.csm_cascades,
+        hiz_mips: s.hiz_mips,
+        frame_time_ms: s.frame_time_ms,
+        adapter_name: s.adapter_name,
+        backend: s.backend,
+    })
 }
 
 pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
@@ -155,6 +299,9 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
         gera_app_10k_tick_avg_us = t4.elapsed().as_micros() as f64 / app_ticks as f64;
     }
 
+    // 3. GPU-driven 10k instances PBR + CSM + Frustum/Hi-Z benchmark
+    let render_gpu_driven = run_gpu_driven_10k_bench();
+
     let (_, rss_peak_hwm_kb) = read_proc_rss_kb();
     let binary_bytes = std::env::current_exe()
         .ok()
@@ -163,7 +310,7 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
     let (cargo_lock_packages, bevy_packages) = inspect_cargo_lock();
 
     BenchReport {
-        engine: "Gera v2 (native gera-ecs + gera-jobs + gera-math, 0 Bevy)",
+        engine: "Gera v2 (native gera-ecs + gera-jobs + gera-math + gera-render GPU-driven, 0 Bevy)",
         entities,
         ticks,
         spawn_us,
@@ -180,5 +327,6 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
         binary_bytes,
         cargo_lock_packages,
         bevy_packages,
+        render_gpu_driven,
     }
 }

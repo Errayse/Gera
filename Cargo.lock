@@ -318,6 +318,7 @@ dependencies = [
  "gera-inspect",
  "gera-jobs",
  "gera-math",
+ "gera-render",
  "gera-scene",
  "gera-schema",
  "gera-test",
@@ -351,14 +352,13 @@ dependencies = [
  "gera-core",
  "gera-inspect",
  "gera-math",
+ "gera-render",
  "gera-scene",
  "gera-schema",
  "png",
- "pollster",
  "serde",
  "serde_json",
  "thiserror",
- "wgpu",
 ]
 
 [[package]]
@@ -382,6 +382,19 @@ version = "0.2.0"
 dependencies = [
  "glam",
  "serde",
+]
+
+[[package]]
+name = "gera-render"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "gera-math",
+ "pollster",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wgpu",
 ]
 
 [[package]]

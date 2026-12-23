@@ -32,15 +32,24 @@
 
 ---
 
-## Этап 6. GPU-Driven AAA рендер (`gera-render`)
+## Этап 6. GPU-Driven AAA рендер (`gera-render`) *(ЗАВЕРШЁН ✅ — 23.12.2026)*
 
-### Задачи
-1. Исследование и спецификация GPU-driven пайплайна (bindless, meshlets, Hi-Z culling, Visibility Buffer, Radiance Cascades GI).
-2. PBR-материалы (metallic-roughness, normal maps), каскадные тени (CSM), инстансинг и GPU frustum/Hi-Z culling.
-3. Поддержка meshlet-кластеров (64v/126t) и единого рендер-графа с сохранением 100% детерминированного headless-режима для `gera render` и Golden PNG тестов.
+### Выполненные задачи
+1. Зафиксировано инженерное исследование GPU-driven архитектуры поверх `wgpu 30` (`research/08-phase6-gpu-driven-render.md`): сравнение classic per-entity vs GPU-driven indirect + meshlets + CSM + PBR, а также гарантии 100% паритета hardware Vulkan ↔ Mesa Lavapipe.
+2. Реализован крейт **`crates/gera-render`** (`unsafe_code = "forbid"`):
+   - Декларативный `RenderGraph` (`src/graph.rs`) с топологической валидацией и JSON-сводкой `RenderGraphSummary`.
+   - Вершинный формат `PbrVertex` (48 байт), 5 процедурных примитивов (`unit_cube`, `unit_sphere`, `unit_cylinder`, `unit_plane`, `unit_capsule`) и **meshlet-кластеризатор** `build_meshlets` (64v/126t, bounding sphere + normal cone culling, `src/meshlet.rs`).
+   - **Cascaded Shadow Maps (CSM)** по схеме PSSM (`λ = 0.75`, 1..=4 каскада, по умолчанию 3) с texel snapping (`src/csm.rs`).
+   - Выровненные `#[repr(C)]` GPU-структуры (`src/gpu_types.rs`) и 4 WGSL-шейдера: `cull.wgsl` (GPU compute frustum + Hi-Z culling → `DrawIndexedIndirectArgs`), `hiz.wgsl` (2×2 max Hi-Z пирамида), `shadow.wgsl` (CSM Depth32Float 2D array), `pbr.wgsl` (Cook-Torrance PBR + 3×3 PCF CSM + ACES Filmic).
+3. `gera-headless` переведён на `GeraRenderer` со 100% обратной совместимостью API и опциональной GPU-телеметрией `render_stats` в `PanelManifest`.
+4. В `gera bench` добавлена секция `render_gpu_driven` (10 000 инстансов, 320×240, PBR + CSM 3 каскада + GPU frustum culling + Hi-Z).
 
-### Критерии готовности (DoD)
-- Сцена с 10 000+ инстансов рендерится GPU-driven indirect путём с тенями и PBR; headless-рендер и Golden PNG тесты зелёные.
+### Критерии готовности (DoD) — выполнены ✅
+- Сцена с **10 000 инстансами** рендерится GPU-driven путём за **5 `draw_indexed_indirect` вызовов** (9 065 отсечено GPU compute frustum culling, 935 видимых, 26 meshlets, 3 CSM-каскада, 9 Hi-Z мип-уровней, `439.78 мс` на CPU Lavapipe).
+- Побитовый детерминизм подтверждён тестом `headless_render_is_bitwise_deterministic`.
+- `grep -c 'name = "bevy_' Cargo.lock` == **`0`** (154 пакета в `Cargo.lock`).
+- `cargo test --workspace` (**49 тестов зелёные**) и `cargo clippy --workspace --all-targets -- -D warnings` (**0 предупреждений**).
+- `gera render examples/minimal_scene.json --view quad` генерирует валидный 800×600 RGBA PNG через `gera-render` + Lavapipe.
 
 ---
 

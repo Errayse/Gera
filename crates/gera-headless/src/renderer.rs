@@ -1,46 +1,19 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::Mutex;
 
-use gera_math::{EulerRot, Mat4, Quat, Vec3, Vec4};
-use bytemuck::{Pod, Zeroable};
 use gera_core::{Aabb3d, EntityId, EntitySnapshot, Transform3d, WorldSnapshot};
 use gera_inspect::snapshot_matches_selector;
-use gera_schema::{LightKind, Selector};
+use gera_math::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use gera_render::{
+    CameraSpec, GeraRenderOptions, GeraRenderer, PrimitiveMesh, RenderInstance, RenderLight,
+    RenderMaterial, RenderSceneInput, RenderStats,
+};
+use gera_schema::{LightKind, MeshSpec, Selector};
 use serde::{Deserialize, Serialize};
-use wgpu::util::DeviceExt;
 
 use crate::HeadlessError;
-use crate::mesh::{Vertex, build_entity_mesh};
-
-const SHADER_WGSL: &str = include_str!("shader.wgsl");
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct LightUniform {
-    pos_or_dir: [f32; 4],
-    color_intensity: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct SceneUniforms {
-    view_proj: [[f32; 4]; 4],
-    camera_pos: [f32; 4],
-    light_count: [u32; 4],
-    lights: [LightUniform; 4],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct ModelUniforms {
-    model: [[f32; 4]; 4],
-    normal_mat: [[f32; 4]; 4],
-    base_color: [f32; 4],
-    emissive_roughness: [f32; 4],
-    metallic_pad: [f32; 4],
-}
 
 /// Camera layout for offscreen rendering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +69,8 @@ pub struct PanelManifest {
     pub camera_target: [f32; 3],
     pub fov_deg: f32,
     pub visible_entities: Vec<VisibleEntityBox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_stats: Option<RenderStats>,
 }
 
 /// Structured JSON manifest describing an offscreen render.
@@ -128,170 +103,21 @@ struct PanelSpec {
     fov_deg: f32,
 }
 
-struct GpuMesh {
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
-    index_count: u32,
-    model_bind_group: wgpu::BindGroup,
-}
-
-/// Standalone offscreen `wgpu 30` renderer targeting Vulkan (including Mesa Lavapipe CPU) with 0 X11/Winit deps.
+/// Standalone offscreen `wgpu 30` renderer powered by `gera-render` (GPU-driven PBR + CSM + Hi-Z)
+/// targeting Vulkan (including Mesa Lavapipe CPU) with 0 X11/Winit dependencies.
 pub struct HeadlessRenderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
-    scene_bgl: wgpu::BindGroupLayout,
-    model_bgl: wgpu::BindGroupLayout,
+    gpu: Mutex<GeraRenderer>,
     adapter_name: String,
     backend: String,
 }
 
 impl HeadlessRenderer {
     pub fn new() -> Result<Self, HeadlessError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-
-        let adapter = pollster::block_on(async {
-            let primary = instance
-                .request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::LowPower,
-                    compatible_surface: None,
-                    force_fallback_adapter: false,
-                    apply_limit_buckets: false,
-                })
-                .await;
-            match primary {
-                Ok(a) => Ok(a),
-                Err(_) => {
-                    instance
-                        .request_adapter(&wgpu::RequestAdapterOptions {
-                            power_preference: wgpu::PowerPreference::LowPower,
-                            compatible_surface: None,
-                            force_fallback_adapter: true,
-                            apply_limit_buckets: false,
-                        })
-                        .await
-                }
-            }
-        })
-        .map_err(|e| HeadlessError::AdapterNotFound(e.to_string()))?;
-
-        let info = adapter.get_info();
-        let adapter_name = info.name;
-        let backend = format!("{:?}", info.backend);
-
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("gera-headless-device"),
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::downlevel_defaults(),
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            trace: wgpu::Trace::Off,
-        }))
-        .map_err(|e| HeadlessError::DeviceRequest(e.to_string()))?;
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gera-headless-shader"),
-            source: wgpu::ShaderSource::Wgsl(SHADER_WGSL.into()),
-        });
-
-        let scene_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("gera-scene-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-
-        let model_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("gera-model-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("gera-headless-pipeline-layout"),
-            bind_group_layouts: &[Some(&scene_bgl), Some(&model_bgl)],
-            immediate_size: 0,
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("gera-headless-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            offset: 0,
-                            shader_location: 0,
-                            format: wgpu::VertexFormat::Float32x3,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 12,
-                            shader_location: 1,
-                            format: wgpu::VertexFormat::Float32x3,
-                        },
-                    ],
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                unclipped_depth: false,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-
+        let gpu = GeraRenderer::new()?;
+        let adapter_name = gpu.adapter_name().to_owned();
+        let backend = gpu.backend().to_owned();
         Ok(Self {
-            device,
-            queue,
-            pipeline,
-            scene_bgl,
-            model_bgl,
+            gpu: Mutex::new(gpu),
             adapter_name,
             backend,
         })
@@ -317,149 +143,59 @@ impl HeadlessRenderer {
         let focus_aabb = compute_focus_aabb(snapshot, options.focus.as_deref())?;
         let panels = build_panels(snapshot, options, width, height, &focus_aabb)?;
         let lights = build_lights(snapshot);
-        let gpu_meshes = self.upload_meshes(&snapshot.entities);
+        let (instances, materials) = build_render_scene_objects(&snapshot.entities);
 
-        let color_tex = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("gera-headless-color"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let depth_tex = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("gera-headless-depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("gera-headless-encoder"),
-            });
-
-        // Initial clear pass for the whole color texture
-        {
-            let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("gera-headless-clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: options.clear_color[0],
-                            g: options.clear_color[1],
-                            b: options.clear_color[2],
-                            a: options.clear_color[3],
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-
+        let mut rgba = vec![0u8; (width * height * 4) as usize];
         let mut panel_manifests = Vec::with_capacity(panels.len());
+
+        let mut gpu = self
+            .gpu
+            .lock()
+            .map_err(|_| HeadlessError::Render("renderer mutex poisoned".to_owned()))?;
 
         for panel in &panels {
             let [vx, vy, vw, vh] = panel.viewport;
-            let aspect = (vw as f32 / vh.max(1) as f32).max(0.01);
+            let pw = vw.max(16);
+            let ph = vh.max(16);
+            let aspect = (pw as f32 / ph.max(1) as f32).max(0.01);
+
+            let scene_input = RenderSceneInput {
+                instances: instances.clone(),
+                materials: materials.clone(),
+                lights: lights.clone(),
+                camera: CameraSpec {
+                    position: panel.cam_pos,
+                    target: panel.cam_target,
+                    up: panel.cam_up,
+                    fov_deg: panel.fov_deg,
+                    near: 0.05,
+                    far: 500.0,
+                },
+                clear_color: options.clear_color,
+            };
+
+            let target = gpu.render_scene(
+                &scene_input,
+                &GeraRenderOptions {
+                    width: pw,
+                    height: ph,
+                    enable_shadows: true,
+                    enable_frustum_culling: true,
+                    enable_hiz: true,
+                    shadow_map_size: 512,
+                    csm_cascades: 3,
+                },
+            )?;
+
+            if matches!(options.view, RenderView::Single { .. }) && pw == width && ph == height {
+                rgba = target.rgba;
+            } else {
+                blit_panel(&mut rgba, width, height, vx, vy, vw, vh, &target.rgba, pw, ph);
+            }
+
             let view = look_at_rh_mat4(panel.cam_pos, panel.cam_target, panel.cam_up);
             let proj = perspective_rh_mat4(panel.fov_deg.to_radians(), aspect, 0.05, 500.0);
             let view_proj = proj * view;
-
-            let scene_u = SceneUniforms {
-                view_proj: view_proj.to_cols_array_2d(),
-                camera_pos: [panel.cam_pos.x, panel.cam_pos.y, panel.cam_pos.z, 1.0],
-                light_count: [lights.0, 0, 0, 0],
-                lights: lights.1,
-            };
-
-            let scene_buf = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("gera-scene-uniforms"),
-                    contents: bytemuck::bytes_of(&scene_u),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-
-            let scene_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("gera-scene-bg"),
-                layout: &self.scene_bgl,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: scene_buf.as_entire_binding(),
-                }],
-            });
-
-            {
-                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("gera-headless-panel-pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &color_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-
-                rpass.set_viewport(vx as f32, vy as f32, vw as f32, vh as f32, 0.0, 1.0);
-                rpass.set_scissor_rect(vx, vy, vw, vh);
-                rpass.set_pipeline(&self.pipeline);
-                rpass.set_bind_group(0, &scene_bg, &[]);
-
-                for mesh in &gpu_meshes {
-                    rpass.set_bind_group(1, &mesh.model_bind_group, &[]);
-                    rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    rpass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                    rpass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                }
-            }
-
             let visible_entities =
                 compute_visible_entities(&snapshot.entities, view_proj, panel.viewport);
 
@@ -470,72 +206,15 @@ impl HeadlessRenderer {
                 camera_target: panel.cam_target.to_array(),
                 fov_deg: panel.fov_deg,
                 visible_entities,
+                render_stats: Some(target.stats),
             });
         }
-
-        // Read back RGBA8 pixels via aligned staging buffer
-        let unpadded_bytes_per_row = width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
-        let buffer_size = u64::from(padded_bytes_per_row) * u64::from(height);
-
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gera-headless-staging"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &color_tex,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-
-        self.queue.submit(Some(encoder.finish()));
-
-        let slice = staging.slice(..);
-        let (tx, rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        rx.recv()
-            .map_err(|e| HeadlessError::Readback(e.to_string()))?
-            .map_err(|e| HeadlessError::Readback(e.to_string()))?;
-
-        let mapped = slice.get_mapped_range().map_err(|e| HeadlessError::Readback(e.to_string()))?;
-        let mut rgba = vec![0u8; (unpadded_bytes_per_row * height) as usize];
-        for row in 0..height as usize {
-            let src_start = row * padded_bytes_per_row as usize;
-            let dst_start = row * unpadded_bytes_per_row as usize;
-            rgba[dst_start..dst_start + unpadded_bytes_per_row as usize]
-                .copy_from_slice(&mapped[src_start..src_start + unpadded_bytes_per_row as usize]);
-        }
-        drop(mapped);
-        staging.unmap();
 
         if matches!(options.view, RenderView::Quad) {
             draw_quad_dividers(&mut rgba, width, height);
         }
 
-        let view_mode = match &options.view {
+        let view_mode = match options.view {
             RenderView::Single { .. } => "single".to_owned(),
             RenderView::Quad => "quad".to_owned(),
         };
@@ -555,75 +234,6 @@ impl HeadlessRenderer {
             },
         })
     }
-
-    fn upload_meshes(&self, entities: &[EntitySnapshot]) -> Vec<GpuMesh> {
-        let mut out = Vec::with_capacity(entities.len());
-        for (idx, entity) in entities.iter().enumerate() {
-            let mesh_data = build_entity_mesh(entity.mesh.as_ref(), &entity.local_aabb);
-            if mesh_data.indices.is_empty() {
-                continue;
-            }
-
-            let model_mat = transform_to_mat4(&entity.transform);
-            let normal_mat = model_mat.inverse().transpose();
-
-            let (base_color, roughness, metallic, emissive) = match &entity.material {
-                Some(mat) => (
-                    mat.base_color,
-                    mat.roughness,
-                    mat.metallic,
-                    mat.emissive.unwrap_or([0.0, 0.0, 0.0]),
-                ),
-                None => (default_palette_color(idx), 0.55, 0.05, [0.0, 0.0, 0.0]),
-            };
-
-            let model_u = ModelUniforms {
-                model: model_mat.to_cols_array_2d(),
-                normal_mat: normal_mat.to_cols_array_2d(),
-                base_color,
-                emissive_roughness: [emissive[0], emissive[1], emissive[2], roughness],
-                metallic_pad: [metallic, 0.0, 0.0, 0.0],
-            };
-
-            let vertex_buffer = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("gera-entity-vb"),
-                    contents: bytemuck::cast_slice(&mesh_data.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-            let index_buffer = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("gera-entity-ib"),
-                    contents: bytemuck::cast_slice(&mesh_data.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-            let model_buf = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("gera-entity-ub"),
-                    contents: bytemuck::bytes_of(&model_u),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-            let model_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("gera-entity-bg"),
-                layout: &self.model_bgl,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: model_buf.as_entire_binding(),
-                }],
-            });
-
-            out.push(GpuMesh {
-                vertex_buffer,
-                index_buffer,
-                index_count: mesh_data.indices.len() as u32,
-                model_bind_group,
-            });
-        }
-        out
-    }
 }
 
 /// Write an RGBA8 image buffer to a PNG file on disk.
@@ -640,6 +250,126 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<()
         .write_image_data(rgba)
         .map_err(|e| HeadlessError::PngEncode(e.to_string()))?;
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn blit_panel(
+    dst: &mut [u8],
+    dst_w: u32,
+    dst_h: u32,
+    vx: u32,
+    vy: u32,
+    vw: u32,
+    vh: u32,
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+) {
+    let copy_w = vw.min(src_w).min(dst_w.saturating_sub(vx));
+    let copy_h = vh.min(src_h).min(dst_h.saturating_sub(vy));
+    for y in 0..copy_h {
+        let src_row = (y * src_w * 4) as usize;
+        let dst_row = (((vy + y) * dst_w + vx) * 4) as usize;
+        let len = (copy_w * 4) as usize;
+        if src_row + len <= src.len() && dst_row + len <= dst.len() {
+            dst[dst_row..dst_row + len].copy_from_slice(&src[src_row..src_row + len]);
+        }
+    }
+}
+
+fn build_render_scene_objects(
+    entities: &[EntitySnapshot],
+) -> (Vec<RenderInstance>, Vec<RenderMaterial>) {
+    let mut instances = Vec::with_capacity(entities.len());
+    let mut materials = Vec::with_capacity(entities.len());
+
+    for (idx, e) in entities.iter().enumerate() {
+        let (mesh, local_scale, local_offset) = match &e.mesh {
+            Some(MeshSpec::Box { size }) => (
+                PrimitiveMesh::Cube,
+                Vec3::new(
+                    size[0].abs().max(0.01),
+                    size[1].abs().max(0.01),
+                    size[2].abs().max(0.01),
+                ),
+                Vec3::ZERO,
+            ),
+            Some(MeshSpec::Sphere { radius }) => {
+                let d = radius.abs().max(0.01) * 2.0;
+                (PrimitiveMesh::Sphere, Vec3::splat(d), Vec3::ZERO)
+            }
+            Some(MeshSpec::Cylinder { radius, height }) => {
+                let d = radius.abs().max(0.01) * 2.0;
+                let h = height.abs().max(0.01);
+                (PrimitiveMesh::Cylinder, Vec3::new(d, h, d), Vec3::ZERO)
+            }
+            Some(MeshSpec::Capsule { radius, length }) => {
+                let r = radius.abs().max(0.01);
+                let total_h = (length.abs() + r * 2.0).max(0.02);
+                (
+                    PrimitiveMesh::Capsule,
+                    Vec3::new(r * 2.0, total_h * 0.5, r * 2.0),
+                    Vec3::ZERO,
+                )
+            }
+            Some(MeshSpec::Plane { size }) => (
+                PrimitiveMesh::Plane,
+                Vec3::new(size[0].abs().max(0.01), 1.0, size[1].abs().max(0.01)),
+                Vec3::ZERO,
+            ),
+            Some(MeshSpec::Sculta { .. } | MeshSpec::Gltf { .. }) | None => {
+                let sz = e.local_aabb.size();
+                let safe = Vec3::new(
+                    sz[0].abs().max(0.05),
+                    sz[1].abs().max(0.05),
+                    sz[2].abs().max(0.05),
+                );
+                (
+                    PrimitiveMesh::Cube,
+                    safe,
+                    Vec3::from_array(e.local_aabb.center()),
+                )
+            }
+        };
+
+        let entity_tf = transform_to_mat4(&e.transform);
+        let model =
+            entity_tf * Mat4::from_translation(local_offset) * Mat4::from_scale(local_scale);
+
+        let mat = if let Some(m) = &e.material {
+            RenderMaterial {
+                base_color: m.base_color,
+                emissive: m.emissive.unwrap_or([0.0, 0.0, 0.0]),
+                roughness: m.roughness.clamp(0.04, 1.0),
+                metallic: m.metallic.clamp(0.0, 1.0),
+                ao: 1.0,
+                normal_strength: 0.0,
+            }
+        } else {
+            RenderMaterial {
+                base_color: default_palette_color(idx),
+                emissive: [0.0, 0.0, 0.0],
+                roughness: 0.5,
+                metallic: 0.05,
+                ao: 1.0,
+                normal_strength: 0.0,
+            }
+        };
+
+        let material_id = materials.len() as u32;
+        materials.push(mat);
+
+        instances.push(RenderInstance {
+            model,
+            bounds_sphere: [0.0; 4],
+            mesh,
+            material_id,
+            entity_id: e.id.0 as u32,
+            flags: 0,
+        });
+    }
+
+    (instances, materials)
 }
 
 fn transform_to_mat4(tf: &Transform3d) -> Mat4 {
@@ -804,17 +534,15 @@ fn build_panels(
     }
 }
 
-fn build_lights(snapshot: &WorldSnapshot) -> (u32, [LightUniform; 4]) {
-    let mut arr = [LightUniform::zeroed(); 4];
-    let mut count = 0usize;
+fn build_lights(snapshot: &WorldSnapshot) -> Vec<RenderLight> {
+    let mut out = Vec::with_capacity(snapshot.lights.len().clamp(1, 4));
 
     for light in snapshot.lights.iter().take(4) {
         let (pos_or_dir, norm_intensity) = match light.kind {
             LightKind::Directional => {
                 let d = light.direction.unwrap_or([-0.4, -1.0, -0.3]);
-                // Normalize Bevy-style lux (e.g. 12000) to ~1.5 linear radiance
                 let intensity = if light.intensity > 50.0 {
-                    (light.intensity / 8000.0).clamp(0.4, 3.0)
+                    (light.intensity / 6000.0).clamp(0.5, 3.5)
                 } else {
                     light.intensity.clamp(0.1, 5.0)
                 };
@@ -823,7 +551,7 @@ fn build_lights(snapshot: &WorldSnapshot) -> (u32, [LightUniform; 4]) {
             LightKind::Point | LightKind::Spot => {
                 let p = light.position.unwrap_or([0.0, 5.0, 0.0]);
                 let intensity = if light.intensity > 50.0 {
-                    (light.intensity / 500.0).clamp(0.5, 5.0)
+                    (light.intensity / 400.0).clamp(0.5, 5.0)
                 } else {
                     light.intensity.clamp(0.1, 5.0)
                 };
@@ -831,22 +559,22 @@ fn build_lights(snapshot: &WorldSnapshot) -> (u32, [LightUniform; 4]) {
             }
         };
 
-        arr[count] = LightUniform {
+        out.push(RenderLight {
             pos_or_dir,
-            color_intensity: [light.color[0], light.color[1], light.color[2], norm_intensity],
-        };
-        count += 1;
+            color: [light.color[0], light.color[1], light.color[2]],
+            intensity: norm_intensity,
+        });
     }
 
-    if count == 0 {
-        arr[0] = LightUniform {
+    if out.is_empty() {
+        out.push(RenderLight {
             pos_or_dir: [-0.4, -1.0, -0.3, 0.0],
-            color_intensity: [1.0, 0.98, 0.94, 1.4],
-        };
-        count = 1;
+            color: [1.0, 0.98, 0.94],
+            intensity: 1.8,
+        });
     }
 
-    (count as u32, arr)
+    out
 }
 
 fn compute_visible_entities(
@@ -895,7 +623,6 @@ fn compute_visible_entities(
             continue;
         }
 
-        // Frustum intersection check against viewport rectangle
         if max_x < vx_f || min_x > vx_f + vw_f || max_y < vy_f || min_y > vy_f + vh_f {
             continue;
         }

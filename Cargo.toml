@@ -8,6 +8,7 @@ members = [
     "crates/gera-core",
     "crates/gera-scene",
     "crates/gera-inspect",
+    "crates/gera-render",
     "crates/gera-headless",
     "crates/gera-test",
     "crates/gera-cli",
