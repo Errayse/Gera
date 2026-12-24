@@ -19,9 +19,11 @@ gera-headless = { path = "../gera-headless" }
 gera-inspect = { path = "../gera-inspect" }
 gera-jobs = { path = "../gera-jobs" }
 gera-math = { path = "../gera-math" }
+gera-physics = { path = "../gera-physics" }
 gera-render = { path = "../gera-render" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
+gera-stream = { path = "../gera-stream" }
 gera-test = { path = "../gera-test" }
 serde.workspace = true
 serde_json.workspace = true

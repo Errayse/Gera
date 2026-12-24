@@ -13,7 +13,7 @@ pub use inspector::{
 pub use rpc::{JsonRpcError, JsonRpcRequest, JsonRpcResponse, handle_json_rpc};
 pub use spatial::{
     ContactKind, SpatialContact, SpatialLintConfig, SpatialLintReport, classify_aabb_pair,
-    lint_spatial, snapshot_matches_selector,
+    lint_spatial, lint_spatial_with_physics, snapshot_matches_selector,
 };
 
 /// Errors produced by `gera-inspect`.

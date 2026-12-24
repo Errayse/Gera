@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gera_core::{GeraConfig, InputEvent, WorldSnapshot};
 use gera_inspect::{
-    ContactKind, SpatialLintConfig, SpatialLintReport, classify_aabb_pair, lint_spatial,
+    ContactKind, SpatialLintConfig, SpatialLintReport, classify_aabb_pair, lint_spatial, lint_spatial_with_physics,
     snapshot_matches_selector,
 };
 use gera_scene::spawn_scene_headless_with_config;
@@ -134,7 +134,7 @@ pub fn run_test_spec(
         app.step_ticks(u64::from(test.ticks));
 
         let snap = app.snapshot();
-        let spatial = lint_spatial(&snap, None, options.spatial_config);
+        let spatial = lint_spatial_with_physics(&snap, None, options.spatial_config, app.contacts());
 
         if let Some(base) = &baseline_snapshot {
             if *base != snap {
@@ -172,6 +172,7 @@ pub fn run_test_spec(
         intersecting: Vec::new(),
         contacts: Vec::new(),
         near_gaps: Vec::new(),
+        physics_contacts: Vec::new(),
     });
 
     Ok(TestReport {

@@ -9,7 +9,7 @@
 
 ## Текущий статус
 
-- **Версия workspace:** `0.2.0` (Zero-Bevy Native Kernel + GPU-Driven AAA Renderer)
+- **Версия workspace:** `0.2.0` (Zero-Bevy Native Kernel + GPU-Driven AAA Renderer + Deterministic XPBD Physics & Open-World Streaming)
 - **Завершённые этапы:**
  - **Этап 1** *(21.12.2026)* — Исследование, аудит среды, первичная спецификация.
  - **Этап 2** *(21.12.2026)* — Cargo workspace, `gera-schema` (Draft 2020-12 JSON Schema, валидатор, парсер селекторов), `gera-cli`, эталонные примеры.
@@ -17,7 +17,8 @@
  - **Этап 4** *(22.12.2026)* — `gera-inspect` (delta-first инспекция, Spatial Contact Graph, JSON-RPC 2.0), `gera-headless` (`wgpu 30` + Lavapipe offscreen PNG + 4-view quad), `gera-test` (`.test.json`, `--randomize-schedule`, Golden PNG diff MAE/RMSE/PSNR/SSIM).
  - **Этап 5** *(23.12.2026)* — **Собственное Zero-Bevy ядро (`gera-math`, `gera-jobs`, `gera-ecs`) + `gera bench`**: полностью удалены все крейты `bevy_*` (`0` в `Cargo.lock`), реализованы `gera-math`, `gera-jobs`, `gera-ecs` и JSON-профилировщик `gera bench`.
  - **Этап 6** *(23.12.2026)* — **GPU-Driven AAA рендер (`gera-render`)**: декларативный `RenderGraph`, meshlets 64v/126t, GPU compute frustum + Hi-Z culling, `draw_indexed_indirect`, Cook-Torrance PBR, 3-каскадные CSM-тени с 3×3 PCF и ACES Filmic, интеграция в `gera-headless` и `gera bench`, 100% побитово детерминированный headless-паритет на Lavapipe.
-- **Следующий этап:** **Этап 7** — Детерминированная SoA-физика (`gera-physics`: XPBD, BVH/Spatial-Hash broadphase) и чанковый стриминг мира (`gera-stream`).
+ - **Этап 7** *(24.12.2026)* — **Детерминированная SoA-физика (`gera-physics`), параллельные DAG-волны (`gera-ecs`) и стриминг мира (`gera-stream`)**: собственный подшаговый XPBD-решатель (AABB/Sphere/Capsule/OBB, SpatialHash + BVH broadphase, 100% побитовый детерминизм SingleThread vs Parallel(4)), параллельный планировщик волн `ExecutionWave` с `SystemAccess`, 64-битный чанковый стриминг с Floating Origin, гистерезисом и LOD-кольцами, а также сквозная интеграция `OnContact` / `OnNear` и `physics_contacts` в `gera-core`, `gera-inspect`, `gera-test` и `gera bench`.
+- **Следующий этап:** **Этап 8** — Интеграция Sculta (`gera-sculta`) и процедурное аудио (`gera-audio`).
 
 ---
 
@@ -30,15 +31,15 @@
 | Метрика | До (Bevy 0.20.1) | После (Gera v2, 0 Bevy) | Изменение |
 |---|---:|---:|---:|
 | Крейтов `bevy_*` в `Cargo.lock` | `15` | **`0`** | **−100%** |
-| Всего пакетов в `Cargo.lock` | `221` | **`154`** | **−67 (−30.3%)** |
-| Размер release-бинарника `gera` | `16.74 МБ` | **`11.87 МБ`** (12 442 352 Б) | **−29.1%** |
-| Spawn `100 000` сущностей (`Pos` + `Vel`) | `8 350 мкс` | **`6 253 мкс`** (15.99M/с) | **1.34× быстрее** |
-| Iter_mut `100 000` сущностей | `241.60 мкс/тик` | **`165.60 мкс/тик`** (**603.9M/с**) | **1.46× быстрее** |
-| Parallel jobs (`gera-jobs`, 100k chunks) | — | **`159.25 мкс/проход`** | 0 внешних зависимостей |
-| Despawn `100 000` сущностей | `6 085 мкс` | **`1 420 мкс`** (70.42M/с) | **4.29× быстрее** |
-| RSS RAM после `100 000` сущностей | `13 848 КБ` | **`10 556 КБ`** | **−23.8% RAM** |
-| `GeraApp` тик `10 000` сущностей | `2 810.95 мкс/тик` | **`1 386.70 мкс/тик`** | **2.03× быстрее** |
-| Тесты / Clippy (`-D warnings`) | 31 passed | **49 passed / 0 warnings** | `unsafe_code = "forbid"` |
+| Всего пакетов в `Cargo.lock` | `221` | **`156`** | **−65 (−29.4%)** |
+| Размер release-бинарника `gera` | `16.74 МБ` | **`12.21 МБ`** (12 800 200 Б) | **−27.1%** |
+| Spawn `100 000` сущностей (`Pos` + `Vel`) | `8 350 мкс` | **`6 130 мкс`** (16.31M/с) | **1.36× быстрее** |
+| Iter_mut `100 000` сущностей | `241.60 мкс/тик` | **`159.37 мкс/тик`** (**627.5M/с**) | **1.52× быстрее** |
+| Parallel jobs (`gera-jobs`, 100k chunks) | — | **`138.65 мкс/проход`** | 0 внешних зависимостей |
+| Despawn `100 000` сущностей | `6 085 мкс` | **`1 529 мкс`** (65.40M/с) | **3.98× быстрее** |
+| RSS RAM после `100 000` сущностей | `13 848 КБ` | **`10 684 КБ`** | **−22.8% RAM** |
+| `GeraApp` тик `10 000` сущностей | `2 810.95 мкс/тик` | **`1 363.85 мкс/тик`** | **2.06× быстрее** |
+| Тесты / Clippy (`-D warnings`) | 31 passed | **62 passed / 0 warnings** | `unsafe_code = "forbid"` |
 
 ### 2. GPU-Driven AAA рендер 10 000 инстансов (`render_gpu_driven` в `gera bench`)
 
@@ -54,18 +55,31 @@
 | Время кадра (steady-state, software Vulkan) | **`439.78 мс`** (`llvmpipe LLVM 19.1.7`) |
 | Побитовый детерминизм | **100%** (`headless_render_is_bitwise_deterministic`) |
 
+### 3. Детерминированная SoA XPBD-физика 1 000 тел и стриминг мира (`gera bench`)
+
+| Подсистема / Метрика | Фактический результат (`--release`) |
+|---|---|
+| `gera-physics`: 1 000 тел @ 60 Гц, 4 подшага (`SpatialHash`) | **`1.36 мс/тик`** (372.9 контактов/тик) |
+| `gera-physics`: 1 000 тел @ 60 Гц, 4 подшага (`Bvh`) | **`2.49 мс/тик`** |
+| `gera-physics`: 1 000 тел @ 60 Гц, 4 подшага (`Parallel(4)`) | **`1.91 мс/тик`** |
+| Побитовый детерминизм (`SingleThread` == `Bvh` == `Parallel(4)`) | **`true`** (`0x6ccf3651e8590cf1`) |
+| `gera-stream`: 100 тиков, путь 4 229 м на 100+ км | **`4.51 мкс/тик`**, 48 активных чанков, 8 сдвигов Floating Origin |
+| Точность Floating Origin (`world_to_local` ↔ `local_to_world`) | **`0.0 м`** (`max_local_coord = 472.0 м`) |
+
 ---
 
 ## Архитектура и структура репозитория
 
 ```text
 /workspace/ai-bevy-engine/
-├── Cargo.toml                         # Cargo workspace (v0.2.0, 11 crates, Rust Edition 2024, 0 Bevy deps, unsafe_code=forbid)
+├── Cargo.toml                         # Cargo workspace (v0.2.0, 13 crates, Rust Edition 2024, 0 Bevy deps, unsafe_code=forbid)
 ├── .cargo/config.toml                 # Быстрая сборка: clang + mold (Linux x86_64)
 ├── crates/
 │   ├── gera-math/                     # Слой 1: SIMD-математика поверх glam, f64 WorldPos, Transform, Aabb, Ray, Frustum
 │   ├── gera-jobs/                     # Слой 1: zero-dependency lock-free chunk work-stealing JobPool + DeterministicSingleThread
-│   ├── gera-ecs/                      # Слой 1: zero-dependency SoA ECS (EntityId, SparseSet<T>, TagSet, Resources, CommandBuffer, staged DAG Schedule)
+│   ├── gera-ecs/                      # Слой 1: SoA ECS (EntityId, SparseSet<T>, TagSet, Resources, CommandBuffer, staged DAG + параллельные ExecutionWave)
+│   ├── gera-physics/                  # Слой 2: детерминированная SoA XPBD-физика (AABB/Sphere/Capsule/OBB, SpatialHash & BVH, raycast, state_hash)
+│   ├── gera-stream/                   # Слой 2: 64-битный чанковый стриминг мира (WorldPos, Floating Origin, гистерезис, LOD-кольца, StreamSummary)
 │   ├── gera-schema/                   # Слой 2: декларативные схемы, парсер селекторов, JSON Schema Draft 2020-12, валидатор
 │   ├── gera-core/                     # Слой 2: детерминированный рантайм GeraApp поверх gera-ecs, FixedClock, WorldRng, механики, чекпоинты
 │   ├── gera-scene/                    # Слой 3: AABB-размещение (on_top_of/next_to/inside), префабы, патчи, загрузчик SceneSpec
@@ -76,7 +90,7 @@
 │   └── gera-cli/                      # Слой 4: единый CLI `gera` (включая `gera bench` и `gera render`)
 ├── schemas/                           # Экспортированные Draft 2020-12 JSON Schema (project, scene, test)
 ├── examples/                          # Эталонные сцены и .test.json тесты
-├── research/                          # Исследования (включая 06–08)
+├── research/                          # Исследования (включая 06–09)
 └── spec/                              # Архитектурная спецификация (01-architecture.md) и Roadmap (02-roadmap.md)
 ```
 
@@ -91,7 +105,7 @@
 ## Быстрый старт и команды
 
 ```bash
-# 1. Прогнать все тесты (49 тестов across 11 crates)
+# 1. Прогнать все тесты (62 теста across 13 crates)
 cargo test --workspace
 
 # 2. Строгий Clippy (unsafe_code = forbid, unwrap_used = deny)
@@ -119,6 +133,7 @@ cargo run -p gera-cli -- test examples/minimal_scene.test.json --randomize-sched
 - `research/06-from-scratch-aaa-architecture.md` — выбор языка (Rust vs C23/Zig), архитектура `gera-ecs`, GPU-driven рендер, XPBD-физика и стриминг.
 - `research/07-phase5-native-ecs-and-jobs.md` — собственное Zero-Bevy ядро (`gera-math`, `gera-jobs`, `gera-ecs`).
 - `research/08-phase6-gpu-driven-render.md` — GPU-driven AAA архитектура `gera-render` поверх `wgpu 30` и паритет hardware Vulkan ↔ Lavapipe.
+- `research/09-phase7-deterministic-xpbd-physics-and-streaming.md` — детерминированная SoA XPBD-физика, параллельный DAG-планировщик волн и чанковый стриминг мира.
 - `spec/01-architecture.md` — актуальная слоистая архитектура v0.2 (Zero-Bevy).
 - `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–9 с критериями готовности (DoD).
 

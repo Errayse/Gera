@@ -323,3 +323,16 @@ pub struct WorldCheckpoint {
     pub input_log: Vec<InputEvent>,
     pub emitted_events: Vec<EmittedEvent>,
 }
+
+/// Physics contact record detected by `gera-physics` for a pair of entities.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContactRecord {
+    pub entity_a: EntityId,
+    pub entity_b: EntityId,
+    pub name_a: String,
+    pub name_b: String,
+    pub normal: [f32; 3],
+    pub penetration: f32,
+    pub point: [f32; 3],
+    pub is_sensor: bool,
+}

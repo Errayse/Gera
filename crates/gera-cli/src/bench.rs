@@ -4,8 +4,10 @@ use std::time::Instant;
 
 use gera_core::{EntitySpawn, GeraApp, Transform3d};
 use gera_ecs::World;
-use gera_jobs::JobPool;
-use gera_math::{Mat4, Quat, Vec3};
+use gera_jobs::{JobMode, JobPool};
+use gera_math::{Mat4, Quat, Vec3, WorldPos};
+use gera_physics::{BodyDesc, BodyType, BroadphaseMode, ColliderShape, PhysicsConfig, PhysicsWorld};
+use gera_stream::{ProceduralChunkProvider, StreamConfig, WorldStreamer};
 use gera_render::{
     CameraSpec, GeraRenderOptions, GeraRenderer, PrimitiveMesh, RenderInstance, RenderLight,
     RenderMaterial, RenderSceneInput,
@@ -35,6 +37,32 @@ pub struct RenderGpuDrivenBench {
 }
 
 #[derive(Debug, Serialize)]
+pub struct Physics1000Bench {
+    pub bodies: usize,
+    pub ticks: usize,
+    pub substeps: u32,
+    pub spatial_hash_avg_ms: f64,
+    pub bvh_avg_ms: f64,
+    pub parallel_4_avg_ms: f64,
+    pub avg_contacts_per_tick: f64,
+    pub state_hash_single: String,
+    pub state_hash_bvh: String,
+    pub state_hash_parallel: String,
+    pub determinism_verified: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorldStreamingBench {
+    pub ticks: usize,
+    pub distance_traveled_m: f64,
+    pub avg_tick_us: f64,
+    pub active_chunks_final: usize,
+    pub origin_shifts: u64,
+    pub max_local_coord_m: f32,
+    pub roundtrip_error_m: f64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct BenchReport {
     pub engine: &'static str,
     pub entities: usize,
@@ -54,6 +82,8 @@ pub struct BenchReport {
     pub cargo_lock_packages: Option<usize>,
     pub bevy_packages: Option<usize>,
     pub render_gpu_driven: Option<RenderGpuDrivenBench>,
+    pub physics_1000_bodies: Physics1000Bench,
+    pub world_streaming: WorldStreamingBench,
 }
 
 fn read_proc_rss_kb() -> (u64, u64) {
@@ -302,6 +332,12 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
     // 3. GPU-driven 10k instances PBR + CSM + Frustum/Hi-Z benchmark
     let render_gpu_driven = run_gpu_driven_10k_bench();
 
+    // 4. Deterministic 1,000 rigid bodies XPBD physics benchmark (60 Hz)
+    let physics_1000_bodies = run_physics_1000_bench();
+
+    // 5. Open-world chunk streaming + Floating Origin benchmark
+    let world_streaming = run_world_streaming_bench();
+
     let (_, rss_peak_hwm_kb) = read_proc_rss_kb();
     let binary_bytes = std::env::current_exe()
         .ok()
@@ -310,7 +346,7 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
     let (cargo_lock_packages, bevy_packages) = inspect_cargo_lock();
 
     BenchReport {
-        engine: "Gera v2 (native gera-ecs + gera-jobs + gera-math + gera-render GPU-driven, 0 Bevy)",
+        engine: "Gera v2 (native gera-ecs + gera-jobs + gera-math + gera-physics + gera-stream + gera-render, 0 Bevy)",
         entities,
         ticks,
         spawn_us,
@@ -328,5 +364,153 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
         cargo_lock_packages,
         bevy_packages,
         render_gpu_driven,
+        physics_1000_bodies,
+        world_streaming,
+    }
+}
+
+
+fn build_bench_physics_world(broadphase: BroadphaseMode) -> PhysicsWorld {
+    let mut world = PhysicsWorld::new(PhysicsConfig {
+        broadphase,
+        substeps: 4,
+        ..PhysicsConfig::default()
+    });
+    // Static ground plane
+    world.add_body(BodyDesc {
+        position: Vec3::new(0.0, -1.0, 0.0),
+        shape: ColliderShape::Aabb {
+            half_extents: Vec3::new(100.0, 1.0, 100.0),
+        },
+        body_type: BodyType::Static,
+        user_id: 1,
+        ..BodyDesc::default()
+    });
+    // 1,000 dynamic rigid bodies across all 4 collider shapes
+    for i in 0..1000_u32 {
+        let x = ((i % 20) as f32 - 9.5) * 1.2;
+        let z = (((i / 20) % 20) as f32 - 9.5) * 1.2;
+        let y = 1.0 + ((i / 400) as f32) * 1.35 + ((i % 5) as f32) * 0.04;
+        let shape = match i % 4 {
+            0 => ColliderShape::Sphere { radius: 0.45 },
+            1 => ColliderShape::Aabb {
+                half_extents: Vec3::splat(0.42),
+            },
+            2 => ColliderShape::Capsule {
+                radius: 0.3,
+                half_height: 0.35,
+            },
+            _ => ColliderShape::Obb {
+                half_extents: Vec3::new(0.45, 0.35, 0.4),
+            },
+        };
+        let rot = if i % 4 == 3 {
+            Quat::from_rotation_y((i as f32) * 0.13) * Quat::from_rotation_x(0.2)
+        } else {
+            Quat::IDENTITY
+        };
+        world.add_body(BodyDesc {
+            position: Vec3::new(x, y, z),
+            rotation: rot,
+            shape,
+            body_type: BodyType::Dynamic,
+            mass: 1.0,
+            friction: 0.5,
+            restitution: 0.2,
+            user_id: u64::from(i) + 10,
+            ..BodyDesc::default()
+        });
+    }
+    world
+}
+
+fn run_physics_1000_bench() -> Physics1000Bench {
+    let ticks: usize = 60;
+    let dt = 1.0 / 60.0;
+    let pool_st = JobPool::new(JobMode::DeterministicSingleThread);
+    let pool_mt = JobPool::new(JobMode::Parallel(4));
+
+    let mut w_sh = build_bench_physics_world(BroadphaseMode::SpatialHash { cell_size: 2.4 });
+    let mut total_contacts = 0usize;
+    let t_sh = Instant::now();
+    for _ in 0..ticks {
+        w_sh.step(dt, &pool_st);
+        total_contacts += w_sh.contacts().len();
+    }
+    let spatial_hash_avg_ms = (t_sh.elapsed().as_secs_f64() * 1000.0) / ticks as f64;
+    let hash_single = w_sh.state_hash();
+
+    let mut w_bvh = build_bench_physics_world(BroadphaseMode::Bvh);
+    let t_bvh = Instant::now();
+    for _ in 0..ticks {
+        w_bvh.step(dt, &pool_st);
+    }
+    let bvh_avg_ms = (t_bvh.elapsed().as_secs_f64() * 1000.0) / ticks as f64;
+    let hash_bvh = w_bvh.state_hash();
+
+    let mut w_par = build_bench_physics_world(BroadphaseMode::SpatialHash { cell_size: 2.4 });
+    let t_par = Instant::now();
+    for _ in 0..ticks {
+        w_par.step(dt, &pool_mt);
+    }
+    let parallel_4_avg_ms = (t_par.elapsed().as_secs_f64() * 1000.0) / ticks as f64;
+    let hash_parallel = w_par.state_hash();
+
+    Physics1000Bench {
+        bodies: 1000,
+        ticks,
+        substeps: 4,
+        spatial_hash_avg_ms,
+        bvh_avg_ms,
+        parallel_4_avg_ms,
+        avg_contacts_per_tick: total_contacts as f64 / ticks as f64,
+        state_hash_single: format!("{hash_single:#018x}"),
+        state_hash_bvh: format!("{hash_bvh:#018x}"),
+        state_hash_parallel: format!("{hash_parallel:#018x}"),
+        determinism_verified: hash_single == hash_parallel && hash_single == hash_bvh,
+    }
+}
+
+fn run_world_streaming_bench() -> WorldStreamingBench {
+    let ticks: usize = 100;
+    let cfg = StreamConfig {
+        chunk_size: 64.0,
+        load_radius: 3,
+        unload_radius: 5,
+        lod_full_radius: 1,
+        lod_medium_radius: 2,
+        max_loads_per_tick: 8,
+        max_unloads_per_tick: 12,
+        origin_shift_threshold: 512.0,
+        is_2d_xz: true,
+    };
+    let provider = ProceduralChunkProvider::new(2026);
+    let mut streamer = WorldStreamer::new(cfg);
+
+    let start_x = 100_000.0_f64;
+    let step_m = 40.0_f64;
+    let mut max_local_coord_m = 0.0_f32;
+    let mut last_pos = WorldPos::new(start_x, 0.0, 50_000.0);
+
+    let t0 = Instant::now();
+    for i in 0..ticks {
+        let pos = WorldPos::new(start_x + (i as f64) * step_m, 0.0, 50_000.0 + (i as f64) * 15.0);
+        streamer.update(pos, &provider);
+        let local = streamer.world_to_local(pos);
+        max_local_coord_m = max_local_coord_m.max(local.x.abs()).max(local.z.abs());
+        last_pos = pos;
+    }
+    let avg_tick_us = t0.elapsed().as_micros() as f64 / ticks as f64;
+    let roundtrip = streamer.local_to_world(streamer.world_to_local(last_pos));
+    let summary = streamer.summary();
+
+    WorldStreamingBench {
+        ticks,
+        distance_traveled_m: ((step_m * step_m + 15.0 * 15.0).sqrt()) * ((ticks - 1) as f64),
+        avg_tick_us,
+        active_chunks_final: summary.active_chunks,
+        origin_shifts: summary.origin_shifts_total,
+        max_local_coord_m,
+        roundtrip_error_m: roundtrip.distance_to(last_pos),
     }
 }

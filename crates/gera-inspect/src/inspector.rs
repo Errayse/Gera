@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::InspectError;
 use crate::spatial::{
-    SpatialLintConfig, SpatialLintReport, lint_spatial, snapshot_matches_selector,
+    SpatialLintConfig, SpatialLintReport, lint_spatial_with_physics, snapshot_matches_selector,
 };
 
 const MAX_HISTORY_SNAPSHOTS: usize = 256;
@@ -441,7 +441,13 @@ impl GeraInspector {
             _ => None,
         };
         let snap = self.app.snapshot();
-        Ok(lint_spatial(&snap, selector.as_ref(), self.spatial_config))
+        let physics_contacts = self.app.contacts();
+        Ok(lint_spatial_with_physics(
+            &snap,
+            selector.as_ref(),
+            self.spatial_config,
+            physics_contacts,
+        ))
     }
 }
 

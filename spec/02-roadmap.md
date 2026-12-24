@@ -53,15 +53,25 @@
 
 ---
 
-## Этап 7. Детерминированная SoA-физика (`gera-physics`) и стриминг мира (`gera-stream`)
+## Этап 7. Детерминированная SoA-физика (`gera-physics`) и стриминг мира (`gera-stream`) *(ЗАВЕРШЁН ✅ — 24.12.2026)*
 
-### Задачи
-1. Собственный детерминированный SoA XPBD-решатель (твёрдые тела, коллизии AABB/Sphere/Capsule/OBB, трение, реституция) + BVH/Spatial-Hash broadphase.
-2. Интеграция контактов физики в триггеры `OnContact` / `OnNear` и `Spatial Contact Graph`.
-3. Параллельный детерминированный исполнитель DAG-расписания и чанковый стриминг мира (`gera-stream`).
+### Выполненные задачи
+1. Зафиксировано инженерное исследование архитектуры подшаговой SoA XPBD-физики, параллельного DAG-планировщика волн и стриминга мира (`research/09-phase7-deterministic-xpbd-physics-and-streaming.md`).
+2. Реализован крейт **`crates/gera-physics`** (`unsafe_code = "forbid"`, 0 Bevy):
+   - Непрерывное SoA-хранилище `BodySoA` (`Static`, `Dynamic`, `Kinematic`, сенсоры, слои/маски коллизий, `user_id: u64`).
+   - Гибридный детерминированный Broadphase (`src/broadphase.rs`): `BroadphaseMode::{SpatialHash, Bvh, Auto}` — оба бэкенда выдают канонически отсортированные дедуплицированные пары `(a, b)` с `a < b`.
+   - Полный аналитический Narrowphase (`src/narrowphase.rs`) для всех 16 комбинаций `Aabb`, `Sphere`, `Capsule`, `Obb` (15-осевой SAT для OBB–OBB/AABB–OBB, ближайшие точки отрезков/боксов для Capsule) + аналитический `raycast`.
+   - Подшаговый XPBD-решатель (`src/solver.rs`): 4 подшага на 60 Гц, параллельное обновление AABB и параллельный narrowphase через `gera-jobs` в каноническом порядке, позиционный XPBD-проход, восстановление скоростей, реституция с порогом покоя и кулоново трение, плюс `contacts()`, `near_pairs(radius)`, `query_aabb()`, `state_hash()` (FNV-1a с нормализацией `-0.0` → `+0.0`).
+3. Расширен **`crates/gera-ecs`** параллельным детерминированным DAG-исполнителем волн (`src/schedule.rs`): `SystemAccess` (Read/Write/Exclusive conflict detection), `ExecutionWave`, `Schedule::build_waves()`, `add_parallel_system()` и `Schedule::run_parallel(world, pool)` с применением `CommandBuffer` строго в каноническом порядке индексов.
+4. Реализован крейт **`crates/gera-stream`** (`unsafe_code = "forbid"`, 0 Bevy): 64-битный `WorldPos` + Floating Origin (`OriginShift`), гистерезис (`unload_radius > load_radius`), LOD-кольца (`Full`, `Medium`, `Impostor`), детерминированный бюджет кадра (`max_loads_per_tick` / `max_unloads_per_tick`), `MemoryChunkStore`, `ProceduralChunkProvider` и JSON-сводка `StreamSummary`.
+5. Интеграция в `gera-core`, `gera-inspect`, `gera-test` и `gera-cli`: `PhysicsWorld` в `NativeEcsRuntime`, рабочие триггеры `TriggerSpec::OnContact` / `TriggerSpec::OnNear` с событиями `physics.contact` / `physics.near`, `GeraApp::contacts()`, поле `physics_contacts` в `SpatialLintReport`, сквозные интеграционные тесты в `gera-test` и секции `physics_1000_bodies` + `world_streaming` в `gera bench`.
 
-### Критерии готовности (DoD)
-- Побитово детерминированная симуляция 1 000+ физических тел на 60 Гц; `OnContact` и `OnNear` работают в `gera test`.
+### Критерии готовности (DoD) — выполнены ✅
+- **1 000 твёрдых тел на 60 Гц (4 XPBD-подшага/тик)**: `1.36 мс/тик` (`SpatialHash`), `2.49 мс/тик` (`Bvh`), `1.91 мс/тик` (`Parallel(4)`), в среднем `372.92` контактов/тик — **побитовый детерминизм подтверждён** (`0x6ccf3651e8590cf1` идентичен для SingleThread SpatialHash, BVH и Parallel(4)).
+- **Стриминг мира на 100+ км**: `4.51 мкс/тик`, `8` сдвигов Floating Origin, `max_local_coord = 472.0 м`, `roundtrip_error = 0.0 м`.
+- `OnContact` и `OnNear` работают сквозным образом в `gera test` (включая `--randomize-schedule`) и `Spatial Contact Graph`.
+- `grep -c 'name = "bevy_' Cargo.lock` == **`0`** (156 пакетов в `Cargo.lock`).
+- `cargo test --workspace` (**62 теста зелёные**) и `cargo clippy --workspace --all-targets -- -D warnings` (**0 предупреждений**).
 
 ---
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gera_core::{Aabb3d, EntityId, EntitySnapshot, WorldSnapshot};
+use gera_core::{Aabb3d, ContactRecord, EntityId, EntitySnapshot, WorldSnapshot};
 use gera_schema::Selector;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,9 @@ pub struct SpatialLintReport {
     pub intersecting: Vec<SpatialContact>,
     pub contacts: Vec<SpatialContact>,
     pub near_gaps: Vec<SpatialContact>,
+    /// Real analytical contacts reported by `gera-physics`.
+    #[serde(default)]
+    pub physics_contacts: Vec<ContactRecord>,
 }
 
 /// Classify the spatial relationship between two 3D AABBs.
@@ -253,5 +256,26 @@ pub fn lint_spatial(
         intersecting,
         contacts,
         near_gaps,
+        physics_contacts: Vec::new(),
     }
+}
+
+/// Build the Spatial Contact Graph combining pairwise AABB relations with real `gera-physics` contacts.
+pub fn lint_spatial_with_physics(
+    snapshot: &WorldSnapshot,
+    selector: Option<&Selector>,
+    config: SpatialLintConfig,
+    physics_contacts: Vec<ContactRecord>,
+) -> SpatialLintReport {
+    let mut report = lint_spatial(snapshot, selector, config);
+    if let Some(sel) = selector {
+        let selected_ids = snapshot_matches_selector(snapshot, sel);
+        report.physics_contacts = physics_contacts
+            .into_iter()
+            .filter(|c| selected_ids.contains(&c.entity_a) || selected_ids.contains(&c.entity_b))
+            .collect();
+    } else {
+        report.physics_contacts = physics_contacts;
+    }
+    report
 }

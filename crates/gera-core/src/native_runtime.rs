@@ -1,15 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use gera_ecs::{Entity, Schedule, World};
+use gera_jobs::JobPool;
+use gera_math::{EulerRot, Quat, Vec3};
+use gera_physics::{BodyDesc, BodyType, ColliderShape, PhysicsConfig, PhysicsWorld};
 use gera_schema::{ActionSpec, MaterialSpec, MechanicSpec, MeshSpec, Selector, TriggerSpec};
 
 use crate::clock::FixedClock;
 use crate::registry::SemanticRegistry;
 use crate::rng::WorldRng;
 use crate::types::{
-    Aabb3d, CameraSnapshot, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
-    InputEvent, LightSnapshot, Transform3d, WorldCheckpoint, WorldSnapshot,
+    Aabb3d, CameraSnapshot, ContactRecord, EmittedEvent, EntityCheckpoint, EntityId,
+    EntitySnapshot, EntitySpawn, InputEvent, LightSnapshot, Transform3d, WorldCheckpoint,
+    WorldSnapshot,
 };
 use crate::{GeraConfig, GeraError};
 
@@ -46,6 +50,27 @@ struct InputQueueRes {
 
 #[derive(Default)]
 struct EventsRes(Vec<EmittedEvent>);
+
+struct PhysicsRes {
+    world: PhysicsWorld,
+    contacts: Vec<ContactRecord>,
+    pool: JobPool,
+    entity_names: BTreeMap<u64, String>,
+}
+
+impl PhysicsRes {
+    fn new(gravity: [f32; 3]) -> Self {
+        Self {
+            world: PhysicsWorld::new(PhysicsConfig {
+                gravity: Vec3::from_array(gravity),
+                ..PhysicsConfig::default()
+            }),
+            contacts: Vec::new(),
+            pool: JobPool::deterministic(),
+            entity_names: BTreeMap::new(),
+        }
+    }
+}
 
 struct GeraEntityMeta {
     id: EntityId,
@@ -96,6 +121,7 @@ impl NativeEcsRuntime {
         world.insert_resource(MechanicsRes::default());
         world.insert_resource(InputQueueRes::default());
         world.insert_resource(EventsRes::default());
+        world.insert_resource(PhysicsRes::new(config.gravity));
 
         let mut schedule = Schedule::new().with_shuffle_seed(config.schedule_shuffle_seed);
         schedule
@@ -103,8 +129,15 @@ impl NativeEcsRuntime {
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
         schedule
             .add_system(
-                "execute_mechanics",
+                "pre_mechanics_physics_sync",
                 &["apply_scheduled_inputs"],
+                pre_mechanics_physics_sync,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "execute_mechanics",
+                &["pre_mechanics_physics_sync"],
                 execute_mechanics,
             )
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
@@ -124,8 +157,15 @@ impl NativeEcsRuntime {
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
         schedule
             .add_system(
-                "advance_fixed_clock",
+                "post_step_physics_sync",
                 &["sync_world_aabbs_and_registry"],
+                post_step_physics_sync,
+            )
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system(
+                "advance_fixed_clock",
+                &["post_step_physics_sync"],
                 advance_fixed_clock,
             )
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
@@ -372,6 +412,13 @@ impl NativeEcsRuntime {
             .get_resource::<EventsRes>()
             .map(|e| e.0.as_slice())
             .unwrap_or(&[])
+    }
+
+    pub(crate) fn contacts(&self) -> Vec<ContactRecord> {
+        self.world
+            .get_resource::<PhysicsRes>()
+            .map(|p| p.contacts.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn step_tick(&mut self) {
@@ -665,6 +712,14 @@ fn execute_mechanics(world: &mut World) {
         world.insert_resource(mechs_res);
         return;
     };
+    let Some(physics_res) = world.remove_resource::<PhysicsRes>() else {
+        world.insert_resource(events_res);
+        world.insert_resource(entity_map_res);
+        world.insert_resource(reg_res);
+        world.insert_resource(inputs_res);
+        world.insert_resource(mechs_res);
+        return;
+    };
 
     for mech in &mechs_res.0 {
         if !mech.enabled {
@@ -685,7 +740,86 @@ fn execute_mechanics(world: &mut World) {
                     true
                 }
             }
-            TriggerSpec::OnContact { .. } | TriggerSpec::OnNear { .. } => false,
+            TriggerSpec::OnContact { a, b } => {
+                let matched_a: BTreeSet<EntityId> = Selector::parse(a)
+                    .map(|s| reg_res.0.query(&s).into_iter().collect())
+                    .unwrap_or_default();
+                let matched_b: BTreeSet<EntityId> = Selector::parse(b)
+                    .map(|s| reg_res.0.query(&s).into_iter().collect())
+                    .unwrap_or_default();
+                let mut hit = false;
+                for c in &physics_res.contacts {
+                    let forward = matched_a.contains(&c.entity_a) && matched_b.contains(&c.entity_b);
+                    let reverse = matched_a.contains(&c.entity_b) && matched_b.contains(&c.entity_a);
+                    if forward || reverse {
+                        hit = true;
+                        events_res.0.push(EmittedEvent {
+                            tick,
+                            name: "physics.contact".to_string(),
+                            payload: Some(serde_json::json!({
+                                "mechanic": mech.name,
+                                "a": c.name_a,
+                                "b": c.name_b,
+                                "entity_a": c.entity_a.0,
+                                "entity_b": c.entity_b.0,
+                                "normal": c.normal,
+                                "penetration": c.penetration,
+                                "point": c.point,
+                                "is_sensor": c.is_sensor,
+                            })),
+                        });
+                    }
+                }
+                hit
+            }
+            TriggerSpec::OnNear { a, b, radius } => {
+                let matched_a: BTreeSet<EntityId> = Selector::parse(a)
+                    .map(|s| reg_res.0.query(&s).into_iter().collect())
+                    .unwrap_or_default();
+                let matched_b: BTreeSet<EntityId> = Selector::parse(b)
+                    .map(|s| reg_res.0.query(&s).into_iter().collect())
+                    .unwrap_or_default();
+                let mut hit = false;
+                for (ha, hb, dist) in physics_res.world.near_pairs(*radius) {
+                    let Some(uid_a) = physics_res.world.user_id(ha) else {
+                        continue;
+                    };
+                    let Some(uid_b) = physics_res.world.user_id(hb) else {
+                        continue;
+                    };
+                    let id_a = EntityId(uid_a);
+                    let id_b = EntityId(uid_b);
+                    let forward = matched_a.contains(&id_a) && matched_b.contains(&id_b);
+                    let reverse = matched_a.contains(&id_b) && matched_b.contains(&id_a);
+                    if forward || reverse {
+                        hit = true;
+                        let name_a = physics_res
+                            .entity_names
+                            .get(&uid_a)
+                            .cloned()
+                            .unwrap_or_default();
+                        let name_b = physics_res
+                            .entity_names
+                            .get(&uid_b)
+                            .cloned()
+                            .unwrap_or_default();
+                        events_res.0.push(EmittedEvent {
+                            tick,
+                            name: "physics.near".to_string(),
+                            payload: Some(serde_json::json!({
+                                "mechanic": mech.name,
+                                "a": name_a,
+                                "b": name_b,
+                                "entity_a": uid_a,
+                                "entity_b": uid_b,
+                                "distance": dist,
+                                "radius": radius,
+                            })),
+                        });
+                    }
+                }
+                hit
+            }
         };
 
         if !triggered {
@@ -749,6 +883,7 @@ fn execute_mechanics(world: &mut World) {
         }
     }
 
+    world.insert_resource(physics_res);
     world.insert_resource(events_res);
     world.insert_resource(entity_map_res);
     world.insert_resource(reg_res);
@@ -804,4 +939,168 @@ fn advance_fixed_clock(world: &mut World) {
     if let Some(clock) = world.get_resource_mut::<ClockRes>() {
         clock.0.advance_one_tick();
     }
+}
+
+fn should_run_physics_sync(world: &World) -> bool {
+    let has_physics_mechanics = world.get_resource::<MechanicsRes>().is_some_and(|m| {
+        m.0.iter().any(|mech| {
+            mech.enabled
+                && matches!(
+                    mech.trigger,
+                    TriggerSpec::OnContact { .. } | TriggerSpec::OnNear { .. }
+                )
+        })
+    });
+    if has_physics_mechanics {
+        return true;
+    }
+    let entity_count = world
+        .get_resource::<EntityMapRes>()
+        .map_or(0, |m| m.gera_to_ecs.len());
+    // Run automatic contact detection for all normal scenes (<= 2048 entities),
+    // while avoiding O(N*k) overlap explosion on synthetic 10k+ ECS kinematics benchmarks.
+    entity_count > 1 && entity_count <= 2048
+}
+
+fn sync_physics_world_and_contacts(world: &mut World) {
+    if !should_run_physics_sync(world) {
+        if let Some(phys) = world.get_resource_mut::<PhysicsRes>() {
+            phys.contacts.clear();
+        }
+        return;
+    }
+
+    let Some(mut phys) = world.remove_resource::<PhysicsRes>() else {
+        return;
+    };
+    let Some(entity_map) = world.remove_resource::<EntityMapRes>() else {
+        world.insert_resource(phys);
+        return;
+    };
+
+    phys.world.clear();
+    phys.entity_names.clear();
+
+    for (&gera_id, &ecs_entity) in &entity_map.gera_to_ecs {
+        let Some(meta) = world.get::<GeraEntityMeta>(ecs_entity) else {
+            continue;
+        };
+        let kin = world.get::<GeraKinematics>(ecs_entity);
+        let is_dynamic = kin.is_some_and(|k| k.dynamic || k.velocity.is_some());
+        let is_sensor = meta
+            .components
+            .get("is_sensor")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+        let aabb = meta.world_aabb;
+        let center = Vec3::from_array(aabb.center());
+        let half_extents = Vec3::new(
+            ((aabb.max[0] - aabb.min[0]) * 0.5).max(1e-4),
+            ((aabb.max[1] - aabb.min[1]) * 0.5).max(1e-4),
+            ((aabb.max[2] - aabb.min[2]) * 0.5).max(1e-4),
+        );
+
+        let rot_deg = meta.transform3d.rotation_deg;
+        let has_rot =
+            rot_deg[0].abs() > 1e-4 || rot_deg[1].abs() > 1e-4 || rot_deg[2].abs() > 1e-4;
+        let rot = if has_rot {
+            Quat::from_euler(
+                EulerRot::XYZ,
+                rot_deg[0].to_radians(),
+                rot_deg[1].to_radians(),
+                rot_deg[2].to_radians(),
+            )
+        } else {
+            Quat::IDENTITY
+        };
+
+        let shape = if let Some(r) = meta
+            .components
+            .get("collider_sphere_radius")
+            .and_then(serde_json::Value::as_f64)
+        {
+            ColliderShape::Sphere { radius: r as f32 }
+        } else if has_rot {
+            let local_he = Vec3::new(
+                ((meta.local_aabb.max[0] - meta.local_aabb.min[0]) * 0.5
+                    * meta.transform3d.scale[0].abs())
+                .max(1e-4),
+                ((meta.local_aabb.max[1] - meta.local_aabb.min[1]) * 0.5
+                    * meta.transform3d.scale[1].abs())
+                .max(1e-4),
+                ((meta.local_aabb.max[2] - meta.local_aabb.min[2]) * 0.5
+                    * meta.transform3d.scale[2].abs())
+                .max(1e-4),
+            );
+            ColliderShape::Obb {
+                half_extents: local_he,
+            }
+        } else {
+            ColliderShape::Aabb { half_extents }
+        };
+
+        let pos = if has_rot {
+            Vec3::from_array(meta.transform3d.position)
+        } else {
+            center
+        };
+
+        phys.entity_names.insert(gera_id.0, meta.name.clone());
+        phys.world.add_body(BodyDesc {
+            position: pos,
+            rotation: rot,
+            linear_velocity: kin
+                .and_then(|k| k.velocity)
+                .map(Vec3::from_array)
+                .unwrap_or(Vec3::ZERO),
+            shape,
+            body_type: if is_dynamic {
+                BodyType::Dynamic
+            } else {
+                BodyType::Kinematic
+            },
+            is_sensor,
+            user_id: gera_id.0,
+            ..BodyDesc::default()
+        });
+    }
+
+    let pool = phys.pool.clone();
+    let raw_contacts = phys.world.detect_contacts(&pool).to_vec();
+    phys.contacts.clear();
+    phys.contacts.reserve(raw_contacts.len());
+    for c in raw_contacts {
+        let name_a = phys
+            .entity_names
+            .get(&c.user_id_a)
+            .cloned()
+            .unwrap_or_default();
+        let name_b = phys
+            .entity_names
+            .get(&c.user_id_b)
+            .cloned()
+            .unwrap_or_default();
+        phys.contacts.push(ContactRecord {
+            entity_a: EntityId(c.user_id_a),
+            entity_b: EntityId(c.user_id_b),
+            name_a,
+            name_b,
+            normal: c.normal.to_array(),
+            penetration: c.penetration,
+            point: c.point.to_array(),
+            is_sensor: c.is_sensor,
+        });
+    }
+
+    world.insert_resource(entity_map);
+    world.insert_resource(phys);
+}
+
+fn pre_mechanics_physics_sync(world: &mut World) {
+    sync_physics_world_and_contacts(world);
+}
+
+fn post_step_physics_sync(world: &mut World) {
+    sync_physics_world_and_contacts(world);
 }

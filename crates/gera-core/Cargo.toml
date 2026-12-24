@@ -5,12 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Deterministic headless runtime facade powered by Gera's native gera-ecs, gera-jobs, and gera-math"
+description = "Deterministic headless runtime facade powered by Gera's native gera-ecs, gera-jobs, gera-math, and gera-physics"
 
 [dependencies]
 gera-ecs = { path = "../gera-ecs" }
 gera-jobs = { path = "../gera-jobs" }
 gera-math = { path = "../gera-math" }
+gera-physics = { path = "../gera-physics" }
 gera-schema = { path = "../gera-schema" }
 rand_chacha.workspace = true
 serde.workspace = true

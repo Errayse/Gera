@@ -318,9 +318,11 @@ dependencies = [
  "gera-inspect",
  "gera-jobs",
  "gera-math",
+ "gera-physics",
  "gera-render",
  "gera-scene",
  "gera-schema",
+ "gera-stream",
  "gera-test",
  "serde",
  "serde_json",
@@ -333,6 +335,7 @@ dependencies = [
  "gera-ecs",
  "gera-jobs",
  "gera-math",
+ "gera-physics",
  "gera-schema",
  "rand_chacha",
  "serde",
@@ -343,6 +346,9 @@ dependencies = [
 [[package]]
 name = "gera-ecs"
 version = "0.2.0"
+dependencies = [
+ "gera-jobs",
+]
 
 [[package]]
 name = "gera-headless"
@@ -385,6 +391,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-physics"
+version = "0.2.0"
+dependencies = [
+ "gera-jobs",
+ "gera-math",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gera-render"
 version = "0.2.0"
 dependencies = [
@@ -417,6 +433,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "gera-stream"
+version = "0.2.0"
+dependencies = [
+ "gera-math",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

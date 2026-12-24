@@ -15,10 +15,11 @@ use crate::native_runtime::NativeEcsRuntime;
 pub use clock::FixedClock;
 pub use gera_jobs::{JobMode, JobPool};
 pub use gera_math;
+pub use gera_physics;
 pub use registry::SemanticRegistry;
 pub use rng::WorldRng;
 pub use types::{
-    Aabb3d, CameraSnapshot, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
+    Aabb3d, CameraSnapshot, ContactRecord, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
     InputEvent, LightSnapshot, Transform3d, WorldCheckpoint, WorldSnapshot,
 };
 
@@ -165,6 +166,11 @@ impl GeraApp {
     /// Gameplay events emitted by mechanics.
     pub fn emitted_events(&self) -> &[EmittedEvent] {
         self.runtime.emitted_events()
+    }
+
+    /// Real physics contacts detected by `gera-physics` during the latest tick.
+    pub fn contacts(&self) -> Vec<ContactRecord> {
+        self.runtime.contacts()
     }
 
     /// Advance the simulation by exactly one deterministic fixed tick.

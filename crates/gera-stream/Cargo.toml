@@ -1,0 +1,16 @@
+[package]
+name = "gera-stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic chunked open-world streaming with 64-bit WorldPos, Floating Origin, LOD rings, and hysteresis for Gera"
+
+[dependencies]
+gera-math = { path = "../gera-math" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

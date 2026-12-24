@@ -4,6 +4,8 @@ members = [
     "crates/gera-math",
     "crates/gera-jobs",
     "crates/gera-ecs",
+    "crates/gera-physics",
+    "crates/gera-stream",
     "crates/gera-schema",
     "crates/gera-core",
     "crates/gera-scene",
