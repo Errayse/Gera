@@ -1,0 +1,17 @@
+[package]
+name = "gera-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic headless procedural audio engine for Gera: SoA voice pool, declarative DSP recipes, buses with ducking and limiter, 3D positioning"
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Deterministic headless runtime facade powered by Gera's native gera-ecs, gera-jobs, gera-math, and gera-physics"
 
 [dependencies]
+gera-audio = { path = "../gera-audio" }
 gera-ecs = { path = "../gera-ecs" }
 gera-jobs = { path = "../gera-jobs" }
 gera-math = { path = "../gera-math" }

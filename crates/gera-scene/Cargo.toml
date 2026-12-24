@@ -9,6 +9,7 @@ description = "Declarative scene loader, relational AABB placement, prefabs, and
 
 [dependencies]
 gera-core = { path = "../gera-core" }
+gera-sculta = { path = "../gera-sculta" }
 gera-schema = { path = "../gera-schema" }
 serde.workspace = true
 serde_json.workspace = true

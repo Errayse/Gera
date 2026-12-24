@@ -129,7 +129,10 @@ pub fn validate_project(project: &ProjectSpec) -> ValidationReport {
                 &mut diags,
                 "E_INVALID_NET_CONFIG",
                 "net.tick_rate_hz",
-                format!("network tick_rate_hz {} must be in 1..=240", net.tick_rate_hz),
+                format!(
+                    "network tick_rate_hz {} must be in 1..=240",
+                    net.tick_rate_hz
+                ),
                 Some("Use 20, 30, or 60 Hz for network replication."),
             );
         }
@@ -171,8 +174,13 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                 &mut diags,
                 "E_INVALID_ENTITY_NAME",
                 format!("{base}.name"),
-                format!("invalid entity name '{}': must match [A-Za-z0-9_-]+", entity.name),
-                Some("Use ASCII letters, digits, '_' or '-' without leading '@', e.g. \"player_1\"."),
+                format!(
+                    "invalid entity name '{}': must match [A-Za-z0-9_-]+",
+                    entity.name
+                ),
+                Some(
+                    "Use ASCII letters, digits, '_' or '-' without leading '@', e.g. \"player_1\".",
+                ),
             );
         } else if !entity_names.insert(entity.name.as_str()) {
             push_err(
@@ -180,7 +188,9 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                 "E_DUPLICATE_ENTITY_NAME",
                 format!("{base}.name"),
                 format!("duplicate entity name '@{}'", entity.name),
-                Some("Every entity name in a scene must be unique so @name selectors are unambiguous."),
+                Some(
+                    "Every entity name in a scene must be unique so @name selectors are unambiguous.",
+                ),
             );
         }
 
@@ -221,14 +231,18 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                 &mut diags,
                 "E_INVALID_LIGHT",
                 format!("{base}.intensity"),
-                format!("light intensity {} must be finite and >= 0", light.intensity),
+                format!(
+                    "light intensity {} must be finite and >= 0",
+                    light.intensity
+                ),
                 Some("Use a non-negative finite value (e.g. 10000.0 for directional lux)."),
             );
         }
         match light.kind {
             LightKind::Directional => {
                 let valid_dir = light.direction.is_some_and(|d| {
-                    d.iter().all(|v| v.is_finite()) && (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > 0.0
+                    d.iter().all(|v| v.is_finite())
+                        && (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > 0.0
                 });
                 if !valid_dir {
                     push_err(
@@ -277,7 +291,12 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
             );
         }
         if let CameraTarget::Entity(sel) = &cam.look_at {
-            validate_selector_ref(sel, &format!("{base}.look_at"), Some(&entity_names), &mut diags);
+            validate_selector_ref(
+                sel,
+                &format!("{base}.look_at"),
+                Some(&entity_names),
+                &mut diags,
+            );
         }
         if cam.active {
             active_cameras += 1;
@@ -289,7 +308,9 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
             "W_NO_ACTIVE_CAMERA",
             "cameras",
             "scene has no active camera",
-            Some("Add at least one camera with \"active\": true for rendering and headless previews."),
+            Some(
+                "Add at least one camera with \"active\": true for rendering and headless previews.",
+            ),
         );
     }
 
@@ -337,12 +358,32 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                 }
             }
             TriggerSpec::OnContact { a, b } => {
-                validate_selector_ref(a, &format!("{base}.trigger.a"), Some(&entity_names), &mut diags);
-                validate_selector_ref(b, &format!("{base}.trigger.b"), Some(&entity_names), &mut diags);
+                validate_selector_ref(
+                    a,
+                    &format!("{base}.trigger.a"),
+                    Some(&entity_names),
+                    &mut diags,
+                );
+                validate_selector_ref(
+                    b,
+                    &format!("{base}.trigger.b"),
+                    Some(&entity_names),
+                    &mut diags,
+                );
             }
             TriggerSpec::OnNear { a, b, radius } => {
-                validate_selector_ref(a, &format!("{base}.trigger.a"), Some(&entity_names), &mut diags);
-                validate_selector_ref(b, &format!("{base}.trigger.b"), Some(&entity_names), &mut diags);
+                validate_selector_ref(
+                    a,
+                    &format!("{base}.trigger.a"),
+                    Some(&entity_names),
+                    &mut diags,
+                );
+                validate_selector_ref(
+                    b,
+                    &format!("{base}.trigger.b"),
+                    Some(&entity_names),
+                    &mut diags,
+                );
                 if !radius.is_finite() || *radius <= 0.0 {
                     push_err(
                         &mut diags,
@@ -368,7 +409,9 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                         &mut diags,
                     );
                 }
-                ActionSpec::SetComponent { target, component, .. } => {
+                ActionSpec::SetComponent {
+                    target, component, ..
+                } => {
                     validate_selector_ref(
                         target,
                         &format!("{act_base}.target"),
@@ -394,6 +437,31 @@ pub fn validate_scene(scene: &SceneSpec) -> ValidationReport {
                         &mut dummy_edges,
                         &mut diags,
                     );
+                }
+                ActionSpec::PlaySfx { sfx, at, gain, .. } => {
+                    if !is_valid_ident(sfx) {
+                        push_err(
+                            &mut diags,
+                            "E_INVALID_SFX_NAME",
+                            format!("{act_base}.sfx"),
+                            format!("invalid SFX name '{sfx}'"),
+                            Some("Use an ASCII identifier matching [A-Za-z0-9_-]+."),
+                        );
+                    }
+                    if let Some(sel) = at {
+                        validate_selector_ref(sel, &format!("{act_base}.at"), None, &mut diags);
+                    }
+                    if let Some(g) = gain
+                        && (!g.is_finite() || *g < 0.0)
+                    {
+                        push_err(
+                            &mut diags,
+                            "E_INVALID_SFX_GAIN",
+                            format!("{act_base}.gain"),
+                            format!("gain {g} must be finite and >= 0"),
+                            Some("Use a non-negative linear gain, e.g. 1.0."),
+                        );
+                    }
                 }
                 ActionSpec::EmitEvent { name, .. } => {
                     if !is_valid_ident(name) {
@@ -482,7 +550,9 @@ fn validate_entity_details<'a>(
                     "E_INVALID_NET_CONFIG",
                     format!("{net_path}.sync"),
                     "local_only entity must not declare synced fields",
-                    Some("Either clear sync: [] or change authority to \"server\" or \"client_predicted\"."),
+                    Some(
+                        "Either clear sync: [] or change authority to \"server\" or \"client_predicted\".",
+                    ),
                 );
             }
             NetAuthority::Server | NetAuthority::ClientPredicted if net.sync.is_empty() => {
@@ -582,17 +652,28 @@ fn validate_mesh(mesh: &MeshSpec, path: &str, diags: &mut Vec<Diagnostic>) {
                 );
             }
         }
-        MeshSpec::Sculta { asset, params, lod } => {
-            let valid_uri = asset
-                .strip_prefix("sculta:")
-                .is_some_and(|rest| !rest.trim().is_empty() && !rest.contains(".."));
+        MeshSpec::Sculta {
+            asset,
+            script,
+            params,
+            lod,
+            options,
+        } => {
+            let has_script = script.as_deref().is_some_and(|s| !s.trim().is_empty());
+            let _ = options;
+            let valid_uri = (has_script && asset.is_empty())
+                || asset
+                    .strip_prefix("sculta:")
+                    .is_some_and(|rest| !rest.trim().is_empty() && !rest.contains(".."));
             if !valid_uri {
                 push_err(
                     diags,
                     "E_INVALID_SCULTA_REF",
                     format!("{path}.asset"),
                     format!("invalid Sculta asset URI '{asset}'"),
-                    Some("Use a relative 'sculta:<path>' URI without '..', e.g. \"sculta:assets/hero.sculta\"."),
+                    Some(
+                        "Use a relative 'sculta:<path>' URI without '..', e.g. \"sculta:assets/hero.sculta\".",
+                    ),
                 );
             }
             for (k, v) in params {
@@ -657,7 +738,9 @@ fn detect_place_cycles(edges: &HashMap<&str, &str>, diags: &mut Vec<Diagnostic>)
                     "E_PLACE_CYCLE",
                     "entities",
                     format!("cyclic relational placement detected: {chain} -> @{next}"),
-                    Some("Break the cycle so at least one entity uses an explicit transform instead of place.on."),
+                    Some(
+                        "Break the cycle so at least one entity uses an explicit transform instead of place.on.",
+                    ),
                 );
                 break;
             }
@@ -691,7 +774,9 @@ fn validate_selector_ref(
                             "E_SELECTOR_UNKNOWN_ENTITY",
                             path,
                             format!("selector '{raw}' references unknown entity '@{name}'"),
-                            Some("Ensure the referenced @entity is declared in scene.entities or use a tag:/has: selector."),
+                            Some(
+                                "Ensure the referenced @entity is declared in scene.entities or use a tag:/has: selector.",
+                            ),
                         );
                     }
                 }
@@ -756,7 +841,10 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                 &mut diags,
                 "W_INPUT_AFTER_TEST_END",
                 format!("inputs[{idx}].tick"),
-                format!("input scheduled at tick {} exceeds test.ticks ({})", inp.tick, test.ticks),
+                format!(
+                    "input scheduled at tick {} exceeds test.ticks ({})",
+                    inp.tick, test.ticks
+                ),
                 Some("Increase test.ticks or schedule the input earlier."),
             );
         }
@@ -802,6 +890,34 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                 validate_selector_ref(a, &format!("{base}.a"), None, &mut diags);
                 validate_selector_ref(b, &format!("{base}.b"), None, &mut diags);
             }
+            TestAssertSpec::ScultaModelLoaded { selector, .. } => {
+                validate_selector_ref(selector, &format!("{base}.selector"), None, &mut diags);
+            }
+            TestAssertSpec::AudioEventFired { sfx, .. } => {
+                if !is_valid_ident(sfx) {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_SFX_NAME",
+                        format!("{base}.sfx"),
+                        format!("invalid SFX name '{sfx}'"),
+                        Some("Use an ASCII identifier matching [A-Za-z0-9_-]+."),
+                    );
+                }
+            }
+            TestAssertSpec::AudioBusPeakAbove { bus, min_db } => {
+                if !is_valid_ident(bus) || !min_db.is_finite() {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        base.clone(),
+                        "audio_bus_peak_above requires a valid bus name and finite min_db",
+                        Some(
+                            "Example: { \"kind\": \"audio_bus_peak_above\", \"bus\": \"master\", \"min_db\": -40.0 }",
+                        ),
+                    );
+                }
+            }
+            TestAssertSpec::AudioNoClipping => {}
             TestAssertSpec::ComponentEquals {
                 selector,
                 component,

@@ -21,6 +21,8 @@ gera-jobs = { path = "../gera-jobs" }
 gera-math = { path = "../gera-math" }
 gera-physics = { path = "../gera-physics" }
 gera-render = { path = "../gera-render" }
+gera-sculta = { path = "../gera-sculta" }
+gera-audio = { path = "../gera-audio" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
 gera-stream = { path = "../gera-stream" }

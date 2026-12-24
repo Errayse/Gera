@@ -199,7 +199,13 @@ impl GeraInspector {
 
         let ids: Vec<EntityId> = match &parsed_selector {
             Some(sel) => self.app.query_selector(sel),
-            None => self.app.snapshot().entities.into_iter().map(|e| e.id).collect(),
+            None => self
+                .app
+                .snapshot()
+                .entities
+                .into_iter()
+                .map(|e| e.id)
+                .collect(),
         };
         let mut entities = Vec::with_capacity(ids.len());
 
@@ -319,6 +325,11 @@ impl GeraInspector {
             despawned,
             changed,
         })
+    }
+
+    /// AI-native audio inspection: active voices, per-bus RMS/peak dBFS, clipping, event log.
+    pub fn audio(&self) -> gera_core::gera_audio::AudioInspection {
+        self.app.audio_inspection()
     }
 
     /// Apply a mutation to the live world and update current tick snapshot.

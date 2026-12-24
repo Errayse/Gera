@@ -72,6 +72,12 @@ impl PhysicsRes {
     }
 }
 
+struct AudioRes {
+    engine: gera_audio::AudioEngine,
+    scene: Option<gera_schema::AudioSpec>,
+    once_fired: BTreeSet<String>,
+}
+
 struct GeraEntityMeta {
     id: EntityId,
     name: String,
@@ -122,6 +128,11 @@ impl NativeEcsRuntime {
         world.insert_resource(InputQueueRes::default());
         world.insert_resource(EventsRes::default());
         world.insert_resource(PhysicsRes::new(config.gravity));
+        world.insert_resource(AudioRes {
+            engine: crate::audio::engine_from_spec(None, config.fixed_hz, config.seed),
+            scene: None,
+            once_fired: BTreeSet::new(),
+        });
 
         let mut schedule = Schedule::new().with_shuffle_seed(config.schedule_shuffle_seed);
         schedule
@@ -163,11 +174,10 @@ impl NativeEcsRuntime {
             )
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
         schedule
-            .add_system(
-                "advance_fixed_clock",
-                &["post_step_physics_sync"],
-                advance_fixed_clock,
-            )
+            .add_system("audio_tick", &["post_step_physics_sync"], audio_tick)
+            .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
+        schedule
+            .add_system("advance_fixed_clock", &["audio_tick"], advance_fixed_clock)
             .map_err(|e| GeraError::InvalidConfig(e.to_string()))?;
         schedule
             .build()
@@ -414,6 +424,30 @@ impl NativeEcsRuntime {
             .unwrap_or(&[])
     }
 
+    pub(crate) fn configure_audio(&mut self, spec: Option<&gera_schema::AudioSpec>) {
+        let engine = crate::audio::engine_from_spec(spec, self.config.fixed_hz, self.config.seed);
+        if let Some(a) = self.world.get_resource_mut::<AudioRes>() {
+            a.engine = engine;
+            a.scene = spec.cloned();
+            a.once_fired.clear();
+        }
+    }
+
+    pub(crate) fn audio_inspection(&self) -> gera_audio::AudioInspection {
+        match self.world.get_resource::<AudioRes>() {
+            Some(a) => a.engine.inspect(),
+            None => crate::audio::engine_from_spec(None, self.config.fixed_hz, self.config.seed)
+                .inspect(),
+        }
+    }
+
+    pub(crate) fn audio_wav(&self) -> Vec<u8> {
+        self.world
+            .get_resource::<AudioRes>()
+            .map(|a| a.engine.wav_bytes())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn contacts(&self) -> Vec<ContactRecord> {
         self.world
             .get_resource::<PhysicsRes>()
@@ -564,6 +598,11 @@ impl NativeEcsRuntime {
             .map(|q| (q.pending.clone(), q.active.clone(), q.log.clone()))
             .unwrap_or_default();
         let emitted_events = self.emitted_events().to_vec();
+        let (audio, audio_scene) = self
+            .world
+            .get_resource::<AudioRes>()
+            .map(|a| (Some(a.engine.clone()), a.scene.clone()))
+            .unwrap_or((None, None));
 
         WorldCheckpoint {
             config: self.config,
@@ -579,6 +618,8 @@ impl NativeEcsRuntime {
             active_inputs,
             input_log,
             emitted_events,
+            audio,
+            audio_scene,
         }
     }
 
@@ -614,6 +655,18 @@ impl NativeEcsRuntime {
         }
         if let Some(ev) = self.world.get_resource_mut::<EventsRes>() {
             ev.0 = cp.emitted_events.clone();
+        }
+
+        if let Some(a) = self.world.get_resource_mut::<AudioRes>() {
+            a.engine = cp.audio.clone().unwrap_or_else(|| {
+                crate::audio::engine_from_spec(
+                    cp.audio_scene.as_ref(),
+                    cp.config.fixed_hz,
+                    cp.config.seed,
+                )
+            });
+            a.scene = cp.audio_scene.clone();
+            a.once_fired.clear();
         }
 
         self.config = cp.config;
@@ -749,8 +802,10 @@ fn execute_mechanics(world: &mut World) {
                     .unwrap_or_default();
                 let mut hit = false;
                 for c in &physics_res.contacts {
-                    let forward = matched_a.contains(&c.entity_a) && matched_b.contains(&c.entity_b);
-                    let reverse = matched_a.contains(&c.entity_b) && matched_b.contains(&c.entity_a);
+                    let forward =
+                        matched_a.contains(&c.entity_a) && matched_b.contains(&c.entity_b);
+                    let reverse =
+                        matched_a.contains(&c.entity_b) && matched_b.contains(&c.entity_a);
                     if forward || reverse {
                         hit = true;
                         events_res.0.push(EmittedEvent {
@@ -879,6 +934,43 @@ fn execute_mechanics(world: &mut World) {
                     });
                 }
                 ActionSpec::Spawn { .. } | ActionSpec::Despawn { .. } => {}
+                ActionSpec::PlaySfx {
+                    sfx,
+                    at,
+                    gain,
+                    once,
+                } => {
+                    let once_key = format!("{}::{}", mech.name, sfx);
+                    let already = world
+                        .get_resource::<AudioRes>()
+                        .is_some_and(|a| a.once_fired.contains(&once_key));
+                    if !(*once && already) {
+                        let mut position = None;
+                        let mut source_entity = None;
+                        if let Some(sel_str) = at
+                            && let Ok(sel) = Selector::parse(sel_str)
+                            && let Some(&id) = reg_res.0.query(&sel).first()
+                            && let Some(&ecs_e) = entity_map_res.gera_to_ecs.get(&id)
+                            && let Some(meta) = world.get::<GeraEntityMeta>(ecs_e)
+                        {
+                            position = Some(meta.transform3d.position);
+                            source_entity = Some(meta.name.clone());
+                        }
+                        if let Some(audio) = world.get_resource_mut::<AudioRes>() {
+                            audio.engine.play(
+                                sfx,
+                                &gera_audio::PlayParams {
+                                    position,
+                                    gain: *gain,
+                                    source_entity,
+                                },
+                            );
+                            if *once {
+                                audio.once_fired.insert(once_key);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -928,11 +1020,82 @@ fn sync_world_aabbs_and_registry(world: &mut World) {
     if let Some(metas) = world.storage_mut::<GeraEntityMeta>() {
         for meta in metas.as_mut_slice() {
             meta.world_aabb = meta.local_aabb.transformed(&meta.transform3d);
-            reg_res.0.update_position(meta.id, meta.transform3d.position);
+            reg_res
+                .0
+                .update_position(meta.id, meta.transform3d.position);
         }
     }
 
     world.insert_resource(reg_res);
+}
+
+fn listener_from_world(
+    world: &World,
+    audio_scene: Option<&gera_schema::AudioSpec>,
+) -> gera_audio::Listener {
+    let mut listener = gera_audio::Listener::default();
+    let target = audio_scene.and_then(|a| a.listener.as_deref());
+    if let Some(name) = target {
+        let clean = name.strip_prefix('@').unwrap_or(name);
+        if let Some(map) = world.get_resource::<EntityMapRes>() {
+            for &ecs_e in map.gera_to_ecs.values() {
+                if let Some(meta) = world.get::<GeraEntityMeta>(ecs_e)
+                    && meta.name == clean
+                {
+                    listener.position = meta.transform3d.position;
+                    return listener;
+                }
+            }
+        }
+        if let Some(cams) = world.get_resource::<CamerasRes>()
+            && let Some(cam) = cams.0.iter().find(|c| c.name == clean)
+        {
+            return camera_listener(cam.position, cam.look_at);
+        }
+    }
+    if let Some(cams) = world.get_resource::<CamerasRes>()
+        && let Some(cam) = cams.0.iter().find(|c| c.active).or_else(|| cams.0.first())
+    {
+        return camera_listener(cam.position, cam.look_at);
+    }
+    listener
+}
+
+fn camera_listener(position: [f32; 3], look_at: [f32; 3]) -> gera_audio::Listener {
+    let f = [
+        look_at[0] - position[0],
+        look_at[1] - position[1],
+        look_at[2] - position[2],
+    ];
+    let len = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+    let forward = if len > 1e-6 {
+        [f[0] / len, f[1] / len, f[2] / len]
+    } else {
+        [0.0, 0.0, -1.0]
+    };
+    // If looking straight up or down, use +Z as the up vector.
+    let up = if forward[1].abs() > 0.999 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    gera_audio::Listener {
+        position,
+        forward,
+        up,
+    }
+}
+
+/// Render one fixed audio block per simulation tick, synchronous with FixedUpdate.
+fn audio_tick(world: &mut World) {
+    let scene = world
+        .get_resource::<AudioRes>()
+        .and_then(|a| a.scene.clone());
+    let listener = listener_from_world(world, scene.as_ref());
+    if let Some(audio) = world.get_resource_mut::<AudioRes>() {
+        audio.engine.set_listener(listener);
+        audio.engine.render_tick();
+    }
 }
 
 fn advance_fixed_clock(world: &mut World) {
@@ -1002,8 +1165,7 @@ fn sync_physics_world_and_contacts(world: &mut World) {
         );
 
         let rot_deg = meta.transform3d.rotation_deg;
-        let has_rot =
-            rot_deg[0].abs() > 1e-4 || rot_deg[1].abs() > 1e-4 || rot_deg[2].abs() > 1e-4;
+        let has_rot = rot_deg[0].abs() > 1e-4 || rot_deg[1].abs() > 1e-4 || rot_deg[2].abs() > 1e-4;
         let rot = if has_rot {
             Quat::from_euler(
                 EulerRot::XYZ,
@@ -1023,13 +1185,16 @@ fn sync_physics_world_and_contacts(world: &mut World) {
             ColliderShape::Sphere { radius: r as f32 }
         } else if has_rot {
             let local_he = Vec3::new(
-                ((meta.local_aabb.max[0] - meta.local_aabb.min[0]) * 0.5
+                ((meta.local_aabb.max[0] - meta.local_aabb.min[0])
+                    * 0.5
                     * meta.transform3d.scale[0].abs())
                 .max(1e-4),
-                ((meta.local_aabb.max[1] - meta.local_aabb.min[1]) * 0.5
+                ((meta.local_aabb.max[1] - meta.local_aabb.min[1])
+                    * 0.5
                     * meta.transform3d.scale[1].abs())
                 .max(1e-4),
-                ((meta.local_aabb.max[2] - meta.local_aabb.min[2]) * 0.5
+                ((meta.local_aabb.max[2] - meta.local_aabb.min[2])
+                    * 0.5
                     * meta.transform3d.scale[2].abs())
                 .max(1e-4),
             );

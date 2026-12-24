@@ -13,6 +13,7 @@ gera-core = { path = "../gera-core" }
 gera-inspect = { path = "../gera-inspect" }
 gera-math = { path = "../gera-math" }
 gera-render = { path = "../gera-render" }
+gera-sculta = { path = "../gera-sculta" }
 gera-schema = { path = "../gera-schema" }
 png.workspace = true
 serde.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "gera-sculta"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "External-process CLI bridge to Sculta (no GPL linking), deterministic SHA-256 content-addressed GLB cache, and zero-unsafe glTF 2.0 Binary decoder for Gera"
+
+[dependencies]
+gera-schema = { path = "../gera-schema" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

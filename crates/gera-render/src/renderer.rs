@@ -17,8 +17,8 @@ use crate::gpu_types::{
 };
 use crate::graph::{RenderGraph, RenderGraphSummary};
 use crate::meshlet::{
-    DEFAULT_MAX_MESHLET_TRIANGLES, DEFAULT_MAX_MESHLET_VERTICES, PbrVertex, PrimitiveMesh,
-    build_meshlets, build_primitive,
+    DEFAULT_MAX_MESHLET_TRIANGLES, DEFAULT_MAX_MESHLET_VERTICES, MeshData, PbrVertex,
+    PrimitiveMesh, build_meshlets, build_primitive,
 };
 
 const CULL_WGSL: &str = include_str!("shaders/cull.wgsl");
@@ -90,6 +90,9 @@ pub struct RenderInstance {
     /// If `radius <= 0.0`, it is automatically derived from the primitive's bounding sphere and `model`.
     pub bounds_sphere: [f32; 4],
     pub mesh: PrimitiveMesh,
+    /// Dynamic mesh id returned by GeraRenderer::register_mesh (Sculta/GLB submesh).
+    /// When set, it overrides the primitive in the mesh field.
+    pub mesh_id: Option<u32>,
     pub material_id: u32,
     pub entity_id: u32,
     pub flags: u32,
@@ -175,6 +178,7 @@ struct DynamicGpuBuffers {
     indirect_buf: wgpu::Buffer,
     indirect_readback_buf: wgpu::Buffer,
     mesh_meta_buf: wgpu::Buffer,
+    mesh_cap: usize,
 }
 
 /// GPU-driven AAA renderer over `wgpu 30` (hardware Vulkan & headless Lavapipe parity).
@@ -186,7 +190,9 @@ pub struct GeraRenderer {
 
     mega_vertex_buf: wgpu::Buffer,
     mega_index_buf: wgpu::Buffer,
-    primitives: [PrimitiveInfo; PrimitiveMesh::COUNT],
+    primitives: Vec<PrimitiveInfo>,
+    cpu_vertices: Vec<PbrVertex>,
+    cpu_indices: Vec<u32>,
     total_meshlets: u32,
 
     cull_pipeline: wgpu::ComputePipeline,
@@ -258,13 +264,16 @@ impl GeraRenderer {
         // Build unified mega-buffer of all 5 procedural primitives + meshlet cluster metadata.
         let mut mega_verts: Vec<PbrVertex> = Vec::new();
         let mut mega_indices: Vec<u32> = Vec::new();
-        let mut primitives = [PrimitiveInfo {
-            first_index: 0,
-            index_count: 0,
-            base_vertex: 0,
-            local_bounds: [0.0; 4],
-            meshlet_count: 0,
-        }; PrimitiveMesh::COUNT];
+        let mut primitives = vec![
+            PrimitiveInfo {
+                first_index: 0,
+                index_count: 0,
+                base_vertex: 0,
+                local_bounds: [0.0; 4],
+                meshlet_count: 0,
+            };
+            PrimitiveMesh::COUNT
+        ];
         let mut total_meshlets = 0u32;
 
         for kind in PrimitiveMesh::ALL {
@@ -292,16 +301,18 @@ impl GeraRenderer {
             };
         }
 
-        let mega_vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("gera-mega-vb"),
-            contents: bytemuck::cast_slice(&mega_verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let mega_index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("gera-mega-ib"),
-            contents: bytemuck::cast_slice(&mega_indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let mega_vertex_buf = create_mega_buffer(
+            &device,
+            "gera-mega-vb",
+            bytemuck::cast_slice(&mega_verts),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let mega_index_buf = create_mega_buffer(
+            &device,
+            "gera-mega-ib",
+            bytemuck::cast_slice(&mega_indices),
+            wgpu::BufferUsages::INDEX,
+        );
 
         // Compile WGSL shader modules
         let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -610,6 +621,8 @@ impl GeraRenderer {
             mega_vertex_buf,
             mega_index_buf,
             primitives,
+            cpu_vertices: mega_verts,
+            cpu_indices: mega_indices,
             total_meshlets,
             cull_pipeline,
             cull_bgl,
@@ -636,6 +649,73 @@ impl GeraRenderer {
 
     pub fn total_meshlets(&self) -> u32 {
         self.total_meshlets
+    }
+
+    /// Number of mesh slots (built-in primitives + registered dynamic meshes).
+    pub fn mesh_count(&self) -> u32 {
+        self.primitives.len() as u32
+    }
+
+    /// Number of registered dynamic (Sculta/GLB) meshes.
+    pub fn dynamic_mesh_count(&self) -> u32 {
+        self.primitives.len().saturating_sub(PrimitiveMesh::COUNT) as u32
+    }
+
+    /// Meshlet count of a mesh slot.
+    pub fn mesh_meshlet_count(&self, mesh_id: u32) -> Option<u32> {
+        self.primitives
+            .get(mesh_id as usize)
+            .map(|p| p.meshlet_count)
+    }
+
+    /// Append an arbitrary indexed triangle mesh (e.g. decoded from a Sculta GLB) to the
+    /// mega-buffers, splitting it into 64v/126t meshlets. Returns its dynamic mesh id.
+    pub fn register_mesh(&mut self, mesh: &MeshData) -> u32 {
+        let ml = build_meshlets(
+            &mesh.vertices,
+            &mesh.indices,
+            DEFAULT_MAX_MESHLET_VERTICES,
+            DEFAULT_MAX_MESHLET_TRIANGLES,
+        );
+        let base_vertex = self.cpu_vertices.len() as i32;
+        let first_index = self.cpu_indices.len() as u32;
+        self.cpu_vertices.extend_from_slice(&mesh.vertices);
+        let max_index = mesh.vertices.len().saturating_sub(1) as u32;
+        self.cpu_indices
+            .extend(mesh.indices.iter().map(|&i| i.min(max_index)));
+        let meshlet_count = ml.meshlets.len() as u32;
+        self.total_meshlets += meshlet_count;
+        self.primitives.push(PrimitiveInfo {
+            first_index,
+            index_count: mesh.indices.len() as u32,
+            base_vertex,
+            local_bounds: mesh.bounding_sphere,
+            meshlet_count,
+        });
+        let vert_bytes: &[u8] = bytemuck::cast_slice(&self.cpu_vertices);
+        let idx_bytes: &[u8] = bytemuck::cast_slice(&self.cpu_indices);
+        if vert_bytes.len() as u64 > self.mega_vertex_buf.size() {
+            self.mega_vertex_buf = create_mega_buffer(
+                &self.device,
+                "gera-mega-vb",
+                vert_bytes,
+                wgpu::BufferUsages::VERTEX,
+            );
+        } else {
+            self.queue
+                .write_buffer(&self.mega_vertex_buf, 0, vert_bytes);
+        }
+        if idx_bytes.len() as u64 > self.mega_index_buf.size() {
+            self.mega_index_buf = create_mega_buffer(
+                &self.device,
+                "gera-mega-ib",
+                idx_bytes,
+                wgpu::BufferUsages::INDEX,
+            );
+        } else {
+            self.queue.write_buffer(&self.mega_index_buf, 0, idx_bytes);
+        }
+        (self.primitives.len() - 1) as u32
     }
 
     pub fn primitive_meshlet_count(&self, kind: PrimitiveMesh) -> u32 {
@@ -674,23 +754,30 @@ impl GeraRenderer {
 
         // 1. Counting-sort instances by mesh_id so each mesh gets a contiguous, disjoint slice.
         let total_instances = scene.instances.len();
-        let mut counts = [0u32; PrimitiveMesh::COUNT];
+        let mesh_slots = self.primitives.len();
+        let slot_of = |inst: &RenderInstance| -> usize {
+            match inst.mesh_id {
+                Some(id) if (id as usize) < mesh_slots => id as usize,
+                _ => inst.mesh.as_usize(),
+            }
+        };
+        let mut counts = vec![0u32; mesh_slots];
         for inst in &scene.instances {
-            counts[inst.mesh.as_usize()] += 1;
+            counts[slot_of(inst)] += 1;
         }
-        let mut offsets = [0u32; PrimitiveMesh::COUNT];
+        let mut offsets = vec![0u32; mesh_slots];
         let mut running = 0u32;
-        for m in 0..PrimitiveMesh::COUNT {
+        for m in 0..mesh_slots {
             offsets[m] = running;
             running += counts[m];
         }
 
-        let mut cursors = offsets;
+        let mut cursors = offsets.clone();
         let mut gpu_instances = vec![GpuInstance::zeroed(); total_instances.max(1)];
         let mat_count = scene.materials.len().max(1) as u32;
 
         for inst in &scene.instances {
-            let mesh_idx = inst.mesh.as_usize();
+            let mesh_idx = slot_of(inst);
             let slot = cursors[mesh_idx] as usize;
             cursors[mesh_idx] += 1;
 
@@ -722,10 +809,10 @@ impl GeraRenderer {
             }
         }
 
-        let mut mesh_meta = [GpuMeshMeta::zeroed(); PrimitiveMesh::COUNT];
-        let mut init_indirect = [DrawIndexedIndirectArgs::zeroed(); PrimitiveMesh::COUNT];
+        let mut mesh_meta = vec![GpuMeshMeta::zeroed(); mesh_slots];
+        let mut init_indirect = vec![DrawIndexedIndirectArgs::zeroed(); mesh_slots];
         let mut active_mesh_count = 0u32;
-        for m in 0..PrimitiveMesh::COUNT {
+        for m in 0..mesh_slots {
             let p = self.primitives[m];
             mesh_meta[m] = GpuMeshMeta {
                 index_count: p.index_count,
@@ -750,6 +837,7 @@ impl GeraRenderer {
             total_instances.max(1),
             gpu_materials.len().max(1),
         );
+        self.buffers.ensure_mesh_capacity(&self.device, mesh_slots);
 
         self.queue.write_buffer(
             &self.buffers.instance_buf,
@@ -950,7 +1038,7 @@ impl GeraRenderer {
                 spass.set_vertex_buffer(0, self.mega_vertex_buf.slice(..));
                 spass.set_index_buffer(self.mega_index_buf.slice(..), wgpu::IndexFormat::Uint32);
 
-                for m in 0..PrimitiveMesh::COUNT {
+                for m in 0..mesh_slots {
                     if counts[m] > 0 {
                         let p = self.primitives[m];
                         spass.draw_indexed(
@@ -975,7 +1063,7 @@ impl GeraRenderer {
                 camera_pos: [cam.position.x, cam.position.y, cam.position.z, 1.0],
                 counts: [
                     total_instances as u32,
-                    PrimitiveMesh::COUNT as u32,
+                    mesh_slots as u32,
                     u32::from(options.enable_frustum_culling),
                     u32::from(options.enable_hiz),
                 ],
@@ -1126,7 +1214,8 @@ impl GeraRenderer {
             let cmd_stride = std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
             for (m, &count) in counts.iter().enumerate() {
                 if count > 0 {
-                    rpass.draw_indexed_indirect(&self.buffers.indirect_buf, (m as u64) * cmd_stride);
+                    rpass
+                        .draw_indexed_indirect(&self.buffers.indirect_buf, (m as u64) * cmd_stride);
                     indirect_draw_calls += 1;
                 }
             }
@@ -1271,8 +1360,7 @@ impl GeraRenderer {
             },
         );
 
-        let indirect_bytes =
-            (PrimitiveMesh::COUNT * std::mem::size_of::<DrawIndexedIndirectArgs>()) as u64;
+        let indirect_bytes = (mesh_slots * std::mem::size_of::<DrawIndexedIndirectArgs>()) as u64;
         encoder.copy_buffer_to_buffer(
             &self.buffers.indirect_buf,
             0,
@@ -1305,7 +1393,9 @@ impl GeraRenderer {
             .map_err(|e| RenderError::Readback(e.to_string()))?;
 
         let rgba = {
-            let mapped = color_slice.get_mapped_range().map_err(|e| RenderError::Readback(e.to_string()))?;
+            let mapped = color_slice
+                .get_mapped_range()
+                .map_err(|e| RenderError::Readback(e.to_string()))?;
             let mut out = vec![0u8; (width * height * 4) as usize];
             for y in 0..height as usize {
                 let src_off = y * padded_bpr as usize;
@@ -1318,7 +1408,9 @@ impl GeraRenderer {
         color_staging.unmap();
 
         let visible_instances: u32 = {
-            let mapped = indirect_slice.get_mapped_range().map_err(|e| RenderError::Readback(e.to_string()))?;
+            let mapped = indirect_slice
+                .get_mapped_range()
+                .map_err(|e| RenderError::Readback(e.to_string()))?;
             let args: &[DrawIndexedIndirectArgs] = bytemuck::cast_slice(&mapped);
             args.iter().map(|a| a.instance_count).sum()
         };
@@ -1402,7 +1494,38 @@ impl DynamicGpuBuffers {
             indirect_buf,
             indirect_readback_buf,
             mesh_meta_buf,
+            mesh_cap: PrimitiveMesh::COUNT,
         }
+    }
+
+    fn ensure_mesh_capacity(&mut self, device: &wgpu::Device, needed_meshes: usize) {
+        if needed_meshes <= self.mesh_cap {
+            return;
+        }
+        let new_cap = needed_meshes.next_power_of_two();
+        let indirect_size = new_cap * std::mem::size_of::<DrawIndexedIndirectArgs>();
+        self.indirect_buf = create_storage_buf(
+            device,
+            "gera-indirect-args-sb",
+            indirect_size,
+            wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+        );
+        self.indirect_readback_buf = create_storage_buf(
+            device,
+            "gera-indirect-readback",
+            indirect_size,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
+        self.mesh_meta_buf = create_storage_buf(
+            device,
+            "gera-mesh-meta-sb",
+            new_cap * std::mem::size_of::<GpuMeshMeta>(),
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        self.mesh_cap = new_cap;
     }
 
     fn ensure_capacity(
@@ -1442,6 +1565,26 @@ impl DynamicGpuBuffers {
             self.material_cap = new_cap;
         }
     }
+}
+
+fn create_mega_buffer(
+    device: &wgpu::Device,
+    label: &str,
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let padded;
+    let contents = if contents.len() < 4 {
+        padded = vec![0u8; 4];
+        &padded[..]
+    } else {
+        contents
+    };
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+    })
 }
 
 fn create_storage_buf(

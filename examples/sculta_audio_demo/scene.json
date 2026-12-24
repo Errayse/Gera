@@ -1,0 +1,174 @@
+{
+  "schema_version": "0.1",
+  "name": "sculta_audio_demo",
+  "description": "Phase 8 demo: declarative 3D scene with a Sculta-generated watchtower, a ready GLB hut, an inline Sculta crystal, a dropped crate resting on the ground (XPBD contact detection) and procedural audio triggered by mechanics.",
+  "gravity": [0, -9.81, 0],
+  "entities": [
+    {
+      "name": "ground",
+      "tags": ["ground", "static"],
+      "transform": { "position": [0, -0.25, 0] },
+      "mesh": { "kind": "box", "size": [16, 0.5, 16] },
+      "material": { "base_color": [0.25, 0.34, 0.2, 1], "metallic": 0, "roughness": 0.9 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "tower",
+      "tags": ["sculta", "building"],
+      "place": { "on": "@ground", "align": "center", "offset": [-2.2, 0, 0] },
+      "mesh": { "kind": "sculta", "asset": "sculta:tower.sculta", "options": { "pivot": "base" } }
+    },
+    {
+      "name": "hut",
+      "tags": ["sculta", "building"],
+      "place": { "on": "@ground", "align": "center", "offset": [2.4, 0, -1.2] },
+      "mesh": { "kind": "gltf", "path": "hut.glb" }
+    },
+    {
+      "name": "crystal",
+      "tags": ["sculta", "prop"],
+      "place": { "on": "@ground", "align": "center", "offset": [1.2, 0, 2.2] },
+      "mesh": {
+        "kind": "sculta",
+        "asset": "",
+        "script": "crystal = cone(0.35, 0.0, h, segs=6) | add(cone(0.35, 0.0, 0.4, segs=6) | rot(180, 0, 0)) | mat(\"gem\", color=(0.25, 0.55, 0.95), metallic=0.2, roughness=0.15)\n",
+        "params": { "h": 0.9 }
+      }
+    },
+    {
+      "name": "crate",
+      "tags": ["prop", "dynamic"],
+      "place": { "on": "@ground", "align": "center", "offset": [0.2, 0, 1.6] },
+      "mesh": { "kind": "box", "size": [0.6, 0.6, 0.6] },
+      "material": { "base_color": [0.62, 0.42, 0.2, 1], "metallic": 0, "roughness": 0.7 },
+      "collider": { "shape": "auto" },
+      "components": { "dropped": true }
+    }
+  ],
+  "lights": [
+    {
+      "name": "sun",
+      "kind": "directional",
+      "color": [1, 0.97, 0.9],
+      "intensity": 3.0,
+      "direction": [-0.5, -1, -0.35],
+      "shadows": true
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main_cam",
+      "position": [0, 4.5, 9],
+      "look_at": [0, 1.2, 0],
+      "fov_deg": 55,
+      "active": true
+    }
+  ],
+  "mechanics": [
+    {
+      "name": "ambient_wind",
+      "trigger": { "kind": "on_tick" },
+      "actions": [ { "kind": "play_sfx", "sfx": "wind", "once": true } ]
+    },
+    {
+      "name": "tower_bell",
+      "trigger": { "kind": "on_tick" },
+      "actions": [ { "kind": "play_sfx", "sfx": "bell", "at": "@tower", "once": true } ]
+    },
+    {
+      "name": "crate_landing_thud",
+      "trigger": { "kind": "on_near", "a": "@crate", "b": "@ground", "radius": 1.0 },
+      "actions": [
+        { "kind": "play_sfx", "sfx": "thud", "at": "@crate", "once": true },
+        { "kind": "emit_event", "name": "crate_landed" }
+      ]
+    }
+  ],
+  "audio": {
+    "sample_rate": 48000,
+    "master_gain": 1.0,
+    "master_limiter": true,
+    "listener": "main_cam",
+    "buses": [
+      { "name": "sfx", "gain": 1.0 },
+      {
+        "name": "ambient",
+        "gain": 0.8,
+        "duck": { "source": "sfx", "threshold_db": -36.0, "amount_db": 10.0, "attack_ms": 15.0, "release_ms": 400.0 }
+      }
+    ],
+    "sfx": [
+      {
+        "name": "wind",
+        "bus": "ambient",
+        "gain": 0.5,
+        "layers": [
+          {
+            "generator": "pink_noise",
+            "gain": 0.8,
+            "duration": 4.0,
+            "adsr": { "attack": 0.8, "decay": 0.5, "sustain": 0.7, "release": 0.8 },
+            "filter": { "kind": "low_pass", "cutoff_hz": 700.0, "q": 0.8 }
+          },
+          {
+            "generator": "sine",
+            "frequency": 55.0,
+            "gain": 0.25,
+            "duration": 4.0,
+            "adsr": { "attack": 1.0, "decay": 0.2, "sustain": 0.8, "release": 0.8 },
+            "fm": { "rate_hz": 0.3, "depth_hz": 4.0 }
+          }
+        ]
+      },
+      {
+        "name": "bell",
+        "bus": "sfx",
+        "gain": 0.6,
+        "spatial": true,
+        "rolloff": "inverse",
+        "min_distance": 2.0,
+        "max_distance": 60.0,
+        "layers": [
+          {
+            "generator": "sine",
+            "frequency": 880.0,
+            "duration": 0.9,
+            "adsr": { "attack": 0.002, "decay": 0.3, "sustain": 0.3, "release": 0.6 }
+          },
+          {
+            "generator": "sine",
+            "frequency": 1320.0,
+            "gain": 0.4,
+            "duration": 0.6,
+            "adsr": { "attack": 0.002, "decay": 0.2, "sustain": 0.2, "release": 0.4 }
+          }
+        ]
+      },
+      {
+        "name": "thud",
+        "bus": "sfx",
+        "gain": 0.9,
+        "spatial": true,
+        "rolloff": "inverse",
+        "min_distance": 1.5,
+        "max_distance": 40.0,
+        "layers": [
+          {
+            "generator": "sine",
+            "frequency": 140.0,
+            "duration": 0.18,
+            "pitch_sweep": { "to": 45.0, "time": 0.15 },
+            "adsr": { "attack": 0.001, "decay": 0.08, "sustain": 0.3, "release": 0.12 }
+          },
+          {
+            "generator": "white_noise",
+            "gain": 0.5,
+            "duration": 0.08,
+            "adsr": { "attack": 0.001, "decay": 0.03, "sustain": 0.2, "release": 0.05 },
+            "filter": { "kind": "band_pass", "cutoff_hz": 900.0, "q": 1.2 }
+          }
+        ]
+      }
+    ]
+  }
+}

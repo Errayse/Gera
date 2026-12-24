@@ -81,8 +81,18 @@
 1. Внешний CLI/MCP-мост к Sculta (без GPL-линковки) с SHA-256 кэшем `.glb` и загрузкой glTF/GLB-мешей в рендер.
 2. Базовый аудио-движок (`gera-audio`) с декларативными SFX/шинами и headless-режимом без аудиоустройства.
 
-### Критерии готовности (DoD)
-- Декларативная 3D-сцена со Sculta-моделью рендерится в `gera render --view quad` и проходит `gera test`.
+### Статус: ✅ ЗАВЕРШЁН (24.12.2026)
+
+- Реализован крейт **`crates/gera-sculta`**: внешний CLI-мост к `sculta` (поиск бинарника: явный путь → `GERA_SCULTA_BIN` → `PATH` → `/home/box/.local/bin/sculta`; запуск `sculta eval --scene --strict --json --out <glb>` с опциями `dialect`, `unit`, `pivot`, `strict`, `smooth`, `critique`, `scene`, `final_part_only`, preview `--render/--view`), **без линковки `sculta-core`** (граница лицензий — граница процессов). Детерминированный content-addressed кэш на собственной safe-Rust реализации SHA-256: `.gera-cache/sculta/<sha256>.glb` + `<sha256>.json`. Поддержаны инлайн-скрипт, файл `.sculta` и готовый `.glb`. Zero-unsafe GLB 2.0 декодер: позиции, нормали (автогенерация smooth/flat), UV, индексы u8/u16/u32, PBR-материалы, иерархия узлов (TRS/matrix, зеркальный winding), локальный AABB.
+- Реализован крейт **`crates/gera-audio`**: headless (0 аудиоустройств) детерминированный SoA voice pool; рецепты SFX (Sine/Triangle/Saw/Square/White/Pink, ADSR, pitch sweep, FM, biquad LP/HP/BP); шины Master/Sfx/Music/Ambient/Voice + пользовательские с gain, mute, sidechain ducking и tanh-лимитером; 3D inverse/linear rolloff + equal-power панорама; WAV 16-bit экспорт и `AudioInspection`.
+- Интеграция: `gera-schema` (поля `script`/`options` у Sculta-меша, секция `audio`, действие `PlaySfx`, ассерты `sculta_model_loaded`, `audio_event_fired`, `audio_bus_peak_above`, `audio_no_clipping`; обновлены `schemas/scene.schema.json` и `schemas/test.schema.json`), `gera-scene` (реальный AABB из GLB), `gera-render` (динамические меши в мега-буфере + meshlets 64v/126t), `gera-headless` (подмеши с PBR), `gera-core` (система `audio_tick` синхронно с FixedUpdate, `PlaySfx`, аудио в чекпоинтах), `gera-inspect`/`gera-cli` (`gera inspect --audio`, `gera audio --wav`), `gera bench` (секции `sculta_assets`, `audio`).
+- Эталонный пример: `examples/sculta_audio_demo/` (башня из `tower.sculta`, хижина из готового `hut.glb`, кристалл из инлайн-скрипта, процедурный звук wind/bell/thud).
+
+### Критерии готовности (DoD) — выполнены ✅
+- Декларативная 3D-сцена со Sculta-моделью рендерится в `gera render --view quad`: `800x600`, PNG 20 414 байт, два прогона побитово идентичны (SHA-256 `0fd20491125778a85e9bd9f65b95750f3b5d11db2f0bff9b04c48012e3259023`), 9/9 инстансов видимы, 8 indirect draw calls, 42 meshlets.
+- `gera test examples/sculta_audio_demo/scene.test.json` — **PASS** (10/10 ассертов: 3 Sculta/GLB-модели, контакт ящика с землёй, события `wind`/`bell`/`thud`, пик master −0.14 dBFS, без клиппинга).
+- `cargo test --workspace` — **88 тестов зелёные**; `cargo clippy --workspace --all-targets -- -D warnings` — **0 предупреждений**.
+- Бенчмарки: холодный `sculta eval` 207.28 мс, кэш-хит 0.259 мс (≈799×), GLB decode 59.9 мкс, meshletize 19.9 мкс; аудио 0.504 мс/тик при 48 кГц (≈33× realtime), побитовый детерминизм PCM.
 
 ---
 

@@ -220,6 +220,91 @@
             "component",
             "expected"
           ]
+        },
+        {
+          "description": "An entity uses a Sculta/GLB mesh resolved to real geometry with at least \"min_triangles\".",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sculta_model_loaded"
+            },
+            "min_triangles": {
+              "type": "integer",
+              "format": "uint",
+              "default": 0,
+              "minimum": 0
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "selector"
+          ]
+        },
+        {
+          "description": "The named SFX was triggered at least \"min_count\" times (default 1).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "audio_event_fired"
+            },
+            "min_count": {
+              "type": "integer",
+              "format": "uint",
+              "default": 1,
+              "minimum": 0
+            },
+            "sfx": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sfx"
+          ]
+        },
+        {
+          "description": "Peak level of a bus over the run is at least \"min_db\".",
+          "type": "object",
+          "properties": {
+            "bus": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "audio_bus_peak_above"
+            },
+            "min_db": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "bus",
+            "min_db"
+          ]
+        },
+        {
+          "description": "No bus reported clipping during the run.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "audio_no_clipping"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
         }
       ]
     },

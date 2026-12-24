@@ -4,7 +4,7 @@ use gera_core::{Aabb3d, Transform3d};
 use gera_schema::{AlignSpec, EntitySpec, PlaceSpec};
 
 use crate::SceneError;
-use crate::aabb::compute_local_aabb;
+use crate::aabb::{compute_local_aabb, resolve_asset_aabb};
 
 /// Resolved placement output for a single entity.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +84,7 @@ pub fn resolve_scene_placements(
 
     for idx in order {
         let entity = &entities[idx];
-        let local_aabb = compute_local_aabb(entity);
+        let local_aabb = resolve_asset_aabb(entity).unwrap_or_else(|| compute_local_aabb(entity));
         let base_tf = entity.transform.clone().unwrap_or_default();
         let mut transform = Transform3d {
             position: base_tf.position,
@@ -100,12 +100,11 @@ pub fn resolve_scene_placements(
                     target: place.on.clone(),
                 }
             })?;
-            let target_aabb = world_aabbs[target_idx].ok_or_else(|| {
-                SceneError::MissingPlacementTarget {
+            let target_aabb =
+                world_aabbs[target_idx].ok_or_else(|| SceneError::MissingPlacementTarget {
                     entity: entity.name.clone(),
                     target: place.on.clone(),
-                }
-            })?;
+                })?;
 
             let origin_tf = Transform3d {
                 position: [0.0, 0.0, 0.0],
@@ -133,11 +132,7 @@ fn normalize_ref(raw: &str) -> &str {
     raw.strip_prefix('@').unwrap_or(raw)
 }
 
-fn compute_aligned_position(
-    target: Aabb3d,
-    child_rel: Aabb3d,
-    place: &PlaceSpec,
-) -> [f32; 3] {
+fn compute_aligned_position(target: Aabb3d, child_rel: Aabb3d, place: &PlaceSpec) -> [f32; 3] {
     let target_center = target.center();
     let child_center = child_rel.center();
 

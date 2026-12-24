@@ -5,7 +5,7 @@ use thiserror::Error;
 
 pub use renderer::{
     HeadlessRenderer, PanelManifest, RenderManifest, RenderOptions, RenderView, RenderedFrame,
-    VisibleEntityBox, write_png,
+    VisibleEntityBox, submesh_to_render_mesh, write_png,
 };
 
 /// Errors produced by `gera-headless`.

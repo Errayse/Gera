@@ -2,7 +2,7 @@ use std::fmt::Display;
 use std::path::PathBuf;
 
 use gera_schema::{
-    ActionSpec, EntitySpec, MechanicSpec, MeshSpec, AlignSpec, PlaceSpec, SceneSpec,
+    ActionSpec, AlignSpec, EntitySpec, MechanicSpec, MeshSpec, PlaceSpec, SceneSpec,
     TestAssertSpec, TestInputSpec, TestSpec, TransformSpec, TriggerSpec,
 };
 use gera_test::{
@@ -73,6 +73,7 @@ fn build_test_scene() -> SceneSpec {
                 velocity: [0.0, 0.0, -6.0],
             }],
         }],
+        audio: None,
     }
 }
 

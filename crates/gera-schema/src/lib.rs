@@ -17,6 +17,10 @@ pub use types::{
     ProjectNetSpec, ProjectSpec, SceneSpec, ScultaConfigSpec, TestAssertSpec, TestInputSpec,
     TestSpec, TransformSpec, TriggerSpec, Vec2, Vec3,
 };
+pub use types::{
+    AdsrSpec, AudioBusSpec, AudioSpec, DuckSpec, FilterKindSpec, FilterSpec, FmSpec,
+    PitchSweepSpec, RolloffSpec, SfxLayerSpec, SfxSpec, WaveformSpec,
+};
 pub use validate::{
     Diagnostic, Severity, ValidationReport, validate_project, validate_scene, validate_test,
 };
@@ -177,6 +181,8 @@ mod tests {
                         asset: "sculta:assets/hero.sculta".to_owned(),
                         params: BTreeMap::from([("height".to_owned(), 1.8)]),
                         lod: Some(0),
+                        script: None,
+                        options: None,
                     }),
                     material: None,
                     collider: None,
@@ -217,10 +223,15 @@ mod tests {
                     velocity: [0.0, 0.0, -5.0],
                 }],
             }],
+            audio: None,
         };
 
         let report = validate_scene(&scene);
-        assert!(report.valid, "expected valid scene, got: {:?}", report.diagnostics);
+        assert!(
+            report.valid,
+            "expected valid scene, got: {:?}",
+            report.diagnostics
+        );
         assert_eq!(report.error_count, 0);
 
         let Ok(json_str) = serde_json::to_string_pretty(&scene) else {
@@ -262,6 +273,8 @@ mod tests {
                         asset: "bad_prefix/model.sculta".to_owned(),
                         params: BTreeMap::new(),
                         lod: Some(9),
+                        script: None,
+                        options: None,
                     }),
                     material: None,
                     collider: None,
@@ -296,17 +309,30 @@ mod tests {
                 },
                 actions: vec![],
             }],
+            audio: None,
         };
 
         let report = validate_scene(&scene);
         assert!(!report.valid);
         let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
-        assert!(codes.contains(&"E_DUPLICATE_ENTITY_NAME"), "codes: {codes:?}");
-        assert!(codes.contains(&"E_PLACE_TARGET_NOT_FOUND"), "codes: {codes:?}");
+        assert!(
+            codes.contains(&"E_DUPLICATE_ENTITY_NAME"),
+            "codes: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E_PLACE_TARGET_NOT_FOUND"),
+            "codes: {codes:?}"
+        );
         assert!(codes.contains(&"E_INVALID_SCULTA_REF"), "codes: {codes:?}");
-        assert!(codes.contains(&"E_INVALID_SCULTA_PARAM"), "codes: {codes:?}");
+        assert!(
+            codes.contains(&"E_INVALID_SCULTA_PARAM"),
+            "codes: {codes:?}"
+        );
         assert!(codes.contains(&"E_INVALID_NET_CONFIG"), "codes: {codes:?}");
-        assert!(codes.contains(&"E_EMPTY_MECHANIC_ACTIONS"), "codes: {codes:?}");
+        assert!(
+            codes.contains(&"E_EMPTY_MECHANIC_ACTIONS"),
+            "codes: {codes:?}"
+        );
         assert!(codes.contains(&"E_INVALID_SELECTOR"), "codes: {codes:?}");
     }
 
@@ -353,6 +379,7 @@ mod tests {
             lights: vec![],
             cameras: vec![],
             mechanics: vec![],
+            audio: None,
         };
 
         let report = validate_scene(&scene);
@@ -361,7 +388,11 @@ mod tests {
 
     #[test]
     fn json_schemas_generate_valid_json() {
-        for schema in [project_json_schema(), scene_json_schema(), test_json_schema()] {
+        for schema in [
+            project_json_schema(),
+            scene_json_schema(),
+            test_json_schema(),
+        ] {
             let Ok(text) = serde_json::to_string_pretty(&schema) else {
                 panic!("failed to serialize JSON schema");
             };

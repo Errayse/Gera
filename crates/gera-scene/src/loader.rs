@@ -116,6 +116,8 @@ pub fn load_scene_into_app(
         app.register_mechanic(mechanic.clone());
     }
 
+    app.configure_audio(scene.audio.as_ref());
+
     Ok(LoadedScene {
         name: scene.name.clone(),
         entity_ids,

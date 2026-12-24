@@ -9,6 +9,7 @@ description = "Declarative .test.json runner with gera-ecs schedule randomizatio
 
 [dependencies]
 gera-core = { path = "../gera-core" }
+gera-sculta = { path = "../gera-sculta" }
 gera-inspect = { path = "../gera-inspect" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }

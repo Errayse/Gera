@@ -142,6 +142,9 @@ pub struct SceneSpec {
     pub cameras: Vec<CameraSpec>,
     #[serde(default)]
     pub mechanics: Vec<MechanicSpec>,
+    /// Declarative procedural audio configuration (buses, SFX recipes, listener).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -246,11 +249,19 @@ pub enum MeshSpec {
     },
     Sculta {
         /// Sculta asset URI starting with `sculta:`, e.g. `sculta:assets/hero.sculta`.
+        /// May also reference a ready `.glb` (`sculta:assets/hero.glb`). Optional when `script` is set.
+        #[serde(default)]
         asset: String,
+        /// Inline Sculta-Pipe script source (alternative to `asset`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        script: Option<String>,
         #[serde(default)]
         params: BTreeMap<String, f32>,
         #[serde(default)]
         lod: Option<u8>,
+        /// Optional `sculta eval` options (`dialect`, `unit`, `pivot`, `strict`, `smooth`, `critique`, `scene`, `final_part_only`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<serde_json::Value>,
     },
     Gltf {
         path: String,
@@ -381,6 +392,258 @@ pub enum ActionSpec {
         #[serde(default)]
         payload: Option<serde_json::Value>,
     },
+    /// Play a declared SFX recipe, optionally positioned at an entity.
+    PlaySfx {
+        sfx: String,
+        /// Entity selector providing the 3D position (e.g. "@crate").
+        #[serde(default)]
+        at: Option<String>,
+        #[serde(default)]
+        gain: Option<f32>,
+        /// Only trigger once per scene run.
+        #[serde(default)]
+        once: bool,
+    },
+}
+
+fn default_sample_rate() -> u32 {
+    48_000
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+fn default_sfx_bus() -> String {
+    "sfx".to_owned()
+}
+
+fn default_freq() -> f32 {
+    440.0
+}
+
+fn default_duration() -> f32 {
+    0.25
+}
+
+fn default_min_distance() -> f32 {
+    1.0
+}
+
+fn default_max_distance() -> f32 {
+    50.0
+}
+
+fn default_duck_threshold() -> f32 {
+    -30.0
+}
+
+fn default_duck_amount() -> f32 {
+    12.0
+}
+
+fn default_duck_attack() -> f32 {
+    10.0
+}
+
+fn default_duck_release() -> f32 {
+    250.0
+}
+
+/// Declarative procedural audio section of a scene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AudioSpec {
+    #[serde(default = "default_sample_rate")]
+    pub sample_rate: u32,
+    #[serde(default = "default_one")]
+    pub master_gain: f32,
+    /// Soft-clip (tanh) limiter on the master bus (default true).
+    #[serde(default = "default_true")]
+    pub master_limiter: bool,
+    /// Entity or camera used as the 3D listener (e.g. "@player"); default: active camera.
+    #[serde(default)]
+    pub listener: Option<String>,
+    #[serde(default)]
+    pub buses: Vec<AudioBusSpec>,
+    #[serde(default)]
+    pub sfx: Vec<SfxSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AudioBusSpec {
+    /// Bus name. "master", "sfx", "music", "ambient", "voice" are built in; others are custom.
+    pub name: String,
+    /// Output bus (default "master"; "master" itself has no output).
+    #[serde(default)]
+    pub output: Option<String>,
+    #[serde(default = "default_one")]
+    pub gain: f32,
+    #[serde(default)]
+    pub mute: bool,
+    #[serde(default)]
+    pub duck: Option<DuckSpec>,
+    /// Enable tanh soft-clip limiter on this bus.
+    #[serde(default)]
+    pub limiter: bool,
+}
+
+/// Sidechain ducking: lower this bus while "source" bus is loud.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuckSpec {
+    pub source: String,
+    #[serde(default = "default_duck_threshold")]
+    pub threshold_db: f32,
+    #[serde(default = "default_duck_amount")]
+    pub amount_db: f32,
+    #[serde(default = "default_duck_attack")]
+    pub attack_ms: f32,
+    #[serde(default = "default_duck_release")]
+    pub release_ms: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SfxSpec {
+    pub name: String,
+    #[serde(default = "default_sfx_bus")]
+    pub bus: String,
+    #[serde(default = "default_one")]
+    pub gain: f32,
+    /// Enable 3D positioning (distance attenuation + stereo panning) relative to the listener.
+    #[serde(default)]
+    pub spatial: bool,
+    #[serde(default)]
+    pub rolloff: RolloffSpec,
+    #[serde(default = "default_min_distance")]
+    pub min_distance: f32,
+    #[serde(default = "default_max_distance")]
+    pub max_distance: f32,
+    pub layers: Vec<SfxLayerSpec>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RolloffSpec {
+    #[default]
+    Inverse,
+    Linear,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WaveformSpec {
+    #[default]
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+    WhiteNoise,
+    PinkNoise,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SfxLayerSpec {
+    #[serde(default)]
+    pub generator: WaveformSpec,
+    #[serde(default = "default_freq")]
+    pub frequency: f32,
+    #[serde(default = "default_one")]
+    pub gain: f32,
+    /// Layer duration in seconds.
+    #[serde(default = "default_duration")]
+    pub duration: f32,
+    /// Start offset in seconds.
+    #[serde(default)]
+    pub delay: f32,
+    #[serde(default)]
+    pub adsr: AdsrSpec,
+    /// Linear pitch glide from "frequency" to "pitch_sweep.to" over "pitch_sweep.time" seconds.
+    #[serde(default)]
+    pub pitch_sweep: Option<PitchSweepSpec>,
+    /// Vibrato / frequency modulation.
+    #[serde(default)]
+    pub fm: Option<FmSpec>,
+    #[serde(default)]
+    pub filter: Option<FilterSpec>,
+}
+
+fn default_attack() -> f32 {
+    0.005
+}
+fn default_decay() -> f32 {
+    0.05
+}
+fn default_sustain() -> f32 {
+    0.7
+}
+fn default_release() -> f32 {
+    0.1
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdsrSpec {
+    #[serde(default = "default_attack")]
+    pub attack: f32,
+    #[serde(default = "default_decay")]
+    pub decay: f32,
+    #[serde(default = "default_sustain")]
+    pub sustain: f32,
+    #[serde(default = "default_release")]
+    pub release: f32,
+}
+
+impl Default for AdsrSpec {
+    fn default() -> Self {
+        Self {
+            attack: default_attack(),
+            decay: default_decay(),
+            sustain: default_sustain(),
+            release: default_release(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PitchSweepSpec {
+    pub to: f32,
+    #[serde(default)]
+    pub time: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FmSpec {
+    pub rate_hz: f32,
+    /// Peak deviation in Hz.
+    pub depth_hz: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FilterSpec {
+    pub kind: FilterKindSpec,
+    pub cutoff_hz: f32,
+    #[serde(default = "default_q")]
+    pub q: f32,
+}
+
+fn default_q() -> f32 {
+    0.707
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterKindSpec {
+    LowPass,
+    HighPass,
+    BandPass,
 }
 
 /// Declarative networking annotation on an entity (maps to `gera-net` / `bevy_replicon`).
@@ -482,4 +745,27 @@ pub enum TestAssertSpec {
         component: String,
         expected: serde_json::Value,
     },
+    /// An entity uses a Sculta/GLB mesh resolved to real geometry with at least "min_triangles".
+    ScultaModelLoaded {
+        selector: String,
+        #[serde(default)]
+        min_triangles: usize,
+    },
+    /// The named SFX was triggered at least "min_count" times (default 1).
+    AudioEventFired {
+        sfx: String,
+        #[serde(default = "default_min_count")]
+        min_count: usize,
+    },
+    /// Peak level of a bus over the run is at least "min_db".
+    AudioBusPeakAbove {
+        bus: String,
+        min_db: f32,
+    },
+    /// No bus reported clipping during the run.
+    AudioNoClipping,
+}
+
+fn default_min_count() -> usize {
+    1
 }

@@ -1,5 +1,6 @@
-mod native_runtime;
+pub mod audio;
 pub mod clock;
+mod native_runtime;
 pub mod registry;
 pub mod rng;
 pub mod types;
@@ -13,14 +14,16 @@ use thiserror::Error;
 use crate::native_runtime::NativeEcsRuntime;
 
 pub use clock::FixedClock;
+pub use gera_audio;
 pub use gera_jobs::{JobMode, JobPool};
 pub use gera_math;
 pub use gera_physics;
 pub use registry::SemanticRegistry;
 pub use rng::WorldRng;
 pub use types::{
-    Aabb3d, CameraSnapshot, ContactRecord, EmittedEvent, EntityCheckpoint, EntityId, EntitySnapshot, EntitySpawn,
-    InputEvent, LightSnapshot, Transform3d, WorldCheckpoint, WorldSnapshot,
+    Aabb3d, CameraSnapshot, ContactRecord, EmittedEvent, EntityCheckpoint, EntityId,
+    EntitySnapshot, EntitySpawn, InputEvent, LightSnapshot, Transform3d, WorldCheckpoint,
+    WorldSnapshot,
 };
 
 /// Configuration for a headless deterministic `GeraApp`.
@@ -166,6 +169,21 @@ impl GeraApp {
     /// Gameplay events emitted by mechanics.
     pub fn emitted_events(&self) -> &[EmittedEvent] {
         self.runtime.emitted_events()
+    }
+
+    /// Configure the headless audio engine from a scene's declarative audio section.
+    pub fn configure_audio(&mut self, spec: Option<&gera_schema::AudioSpec>) {
+        self.runtime.configure_audio(spec);
+    }
+
+    /// AI-native audio inspection (voices, per-bus levels, clipping, event log).
+    pub fn audio_inspection(&self) -> gera_audio::AudioInspection {
+        self.runtime.audio_inspection()
+    }
+
+    /// All audio rendered so far, encoded as 16-bit stereo WAV.
+    pub fn audio_wav(&self) -> Vec<u8> {
+        self.runtime.audio_wav()
     }
 
     /// Real physics contacts detected by `gera-physics` during the latest tick.

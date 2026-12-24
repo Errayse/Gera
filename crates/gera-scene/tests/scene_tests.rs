@@ -60,6 +60,7 @@ fn empty_scene(name: &str, entities: Vec<EntitySpec>) -> SceneSpec {
         lights: Vec::new(),
         cameras: Vec::new(),
         mechanics: Vec::new(),
+        audio: None,
     }
 }
 

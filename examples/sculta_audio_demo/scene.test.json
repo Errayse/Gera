@@ -1,0 +1,21 @@
+{
+  "schema_version": "0.1",
+  "name": "sculta_audio_demo_models_physics_and_audio",
+  "scene": "scene.json",
+  "seed": 8,
+  "fixed_hz": 60,
+  "ticks": 120,
+  "inputs": [],
+  "asserts": [
+    { "kind": "entity_exists", "selector": "@tower" },
+    { "kind": "sculta_model_loaded", "selector": "tag:sculta", "min_triangles": 20 },
+    { "kind": "entity_count", "selector": "tag:sculta", "expected": 3 },
+    { "kind": "contact", "a": "@crate", "b": "@ground" },
+    { "kind": "no_floating", "selector": "@crate", "max_gap": 0.05 },
+    { "kind": "audio_event_fired", "sfx": "wind", "min_count": 1 },
+    { "kind": "audio_event_fired", "sfx": "bell", "min_count": 1 },
+    { "kind": "audio_event_fired", "sfx": "thud", "min_count": 1 },
+    { "kind": "audio_bus_peak_above", "bus": "master", "min_db": -30.0 },
+    { "kind": "audio_no_clipping" }
+  ]
+}

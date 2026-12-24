@@ -18,7 +18,8 @@
  - **Этап 5** *(23.12.2026)* — **Собственное Zero-Bevy ядро (`gera-math`, `gera-jobs`, `gera-ecs`) + `gera bench`**: полностью удалены все крейты `bevy_*` (`0` в `Cargo.lock`), реализованы `gera-math`, `gera-jobs`, `gera-ecs` и JSON-профилировщик `gera bench`.
  - **Этап 6** *(23.12.2026)* — **GPU-Driven AAA рендер (`gera-render`)**: декларативный `RenderGraph`, meshlets 64v/126t, GPU compute frustum + Hi-Z culling, `draw_indexed_indirect`, Cook-Torrance PBR, 3-каскадные CSM-тени с 3×3 PCF и ACES Filmic, интеграция в `gera-headless` и `gera bench`, 100% побитово детерминированный headless-паритет на Lavapipe.
  - **Этап 7** *(24.12.2026)* — **Детерминированная SoA-физика (`gera-physics`), параллельные DAG-волны (`gera-ecs`) и стриминг мира (`gera-stream`)**: собственный подшаговый XPBD-решатель (AABB/Sphere/Capsule/OBB, SpatialHash + BVH broadphase, 100% побитовый детерминизм SingleThread vs Parallel(4)), параллельный планировщик волн `ExecutionWave` с `SystemAccess`, 64-битный чанковый стриминг с Floating Origin, гистерезисом и LOD-кольцами, а также сквозная интеграция `OnContact` / `OnNear` и `physics_contacts` в `gera-core`, `gera-inspect`, `gera-test` и `gera bench`.
-- **Следующий этап:** **Этап 8** — Интеграция Sculta (`gera-sculta`) и процедурное аудио (`gera-audio`).
+  - **Этап 8** *(24.12.2026)* — **Интеграция Sculta (`gera-sculta`) и детерминированное процедурное аудио (`gera-audio`)**: внешний CLI-мост к `sculta 0.4.7` без GPL-линковки, SHA-256 content-addressed кэш `.glb`, zero-unsafe GLB 2.0 декодер, загрузка Sculta/GLB-мешей в GPU-driven рендер (meshlets 64v/126t, PBR по подмешам, CSM, GPU culling), headless процедурный аудио-движок (SoA-голоса, DSP-рецепты, шины с ducking и лимитером, 3D-звук), действие `PlaySfx`, аудио-инспекция и аудио-ассерты в `gera test`.
+- **Следующий этап:** **Этап 9** — Детерминированный мультиплеер (`gera-net`) и AI-Native MCP (`gera-mcp`).
 
 ---
 
@@ -66,13 +67,26 @@
 | `gera-stream`: 100 тиков, путь 4 229 м на 100+ км | **`4.51 мкс/тик`**, 48 активных чанков, 8 сдвигов Floating Origin |
 | Точность Floating Origin (`world_to_local` ↔ `local_to_world`) | **`0.0 м`** (`max_local_coord = 472.0 м`) |
 
+
+### 4. Sculta CLI/GLB-мост и процедурное аудио (`gera bench`, секции `sculta_assets` и `audio`)
+
+| Подсистема / Метрика | Фактический результат (`--release`) |
+|---|---|
+| `sculta eval --scene --strict --json` (холодный кэш, модель 616 вершин / 554 треугольника / 4 подмеша, GLB 21 672 Б) | **`207.28 мс`** |
+| Повторный вызов — SHA-256 кэш-хит (чтение + проверка + декод) | **`0.259 мс`** (**≈799×** быстрее) |
+| Zero-unsafe GLB 2.0 decode | **`59.9 мкс`** |
+| Meshletize 64v/126t (4 подмеша → 13 meshlets) | **`19.9 мкс`** |
+| `gera-audio`: 48 кГц stereo, 2 слоя на голос, до 39 активных голосов, 6 рецептов, фильтры/sweep/FM, шины + ducking + лимитер | **`0.504 мс/тик`** (≈ **33.1× realtime**) |
+| Побитовый детерминизм PCM (два прогона) | **`true`** (`a480a9c0eae7a1a4`) |
+| `gera render examples/sculta_audio_demo/scene.json --view quad` | 800×600, 20 414 Б, повтор побитово идентичен (`0fd20491…ba31`) |
+
 ---
 
 ## Архитектура и структура репозитория
 
 ```text
 /workspace/ai-bevy-engine/
-├── Cargo.toml                         # Cargo workspace (v0.2.0, 13 crates, Rust Edition 2024, 0 Bevy deps, unsafe_code=forbid)
+├── Cargo.toml                         # Cargo workspace (v0.2.0, 15 crates, Rust Edition 2024, 0 Bevy deps, unsafe_code=forbid)
 ├── .cargo/config.toml                 # Быстрая сборка: clang + mold (Linux x86_64)
 ├── crates/
 │   ├── gera-math/                     # Слой 1: SIMD-математика поверх glam, f64 WorldPos, Transform, Aabb, Ray, Frustum
@@ -87,6 +101,8 @@
 │   ├── gera-render/                   # Слой 3: GPU-driven AAA рендер (wgpu 30): RenderGraph, meshlets 64v/126t, CSM, compute frustum/Hi-Z culling, indirect PBR
 │   ├── gera-headless/                 # Слой 3: автономный offscreen-рендерер поверх gera-render (single + 4-view quad PNG + JSON manifest с RenderStats)
 │   ├── gera-test/                     # Слой 4: раннер .test.json, --randomize-schedule, pure-Rust Golden PNG diff (MAE/RMSE/PSNR/SSIM)
+│   ├── gera-sculta/                   # Слой 2: внешний CLI-мост к Sculta (без GPL-линковки), SHA-256 кэш .glb, zero-unsafe GLB 2.0 декодер, реестр моделей
+│   ├── gera-audio/                    # Слой 2: детерминированный headless процедурный аудио-движок (SoA-голоса, DSP-рецепты, шины, ducking, лимитер, 3D, WAV, AudioInspection)
 │   └── gera-cli/                      # Слой 4: единый CLI `gera` (включая `gera bench` и `gera render`)
 ├── schemas/                           # Экспортированные Draft 2020-12 JSON Schema (project, scene, test)
 ├── examples/                          # Эталонные сцены и .test.json тесты
@@ -124,7 +140,26 @@ cargo run -p gera-cli -- run examples/minimal_scene.json --ticks 60 --json
 cargo run -p gera-cli -- inspect examples/minimal_scene.json --lint-spatial
 cargo run --release -p gera-cli -- render examples/minimal_scene.json --view quad --out /tmp/quad.png
 cargo run -p gera-cli -- test examples/minimal_scene.test.json --randomize-schedule
+
+# 6. Этап 8: Sculta-модели + процедурное аудио
+cargo run --release -p gera-cli -- render examples/sculta_audio_demo/scene.json --view quad --out /tmp/gera-phase8-quad.png
+cargo run --release -p gera-cli -- test examples/sculta_audio_demo/scene.test.json
+cargo run --release -p gera-cli -- audio examples/sculta_audio_demo/scene.json --ticks 120 --seed 8 --wav /tmp/demo.wav
+cargo run --release -p gera-cli -- inspect examples/sculta_audio_demo/scene.json --audio --ticks 30
 ```
+
+### Декларативное аудио и Sculta в сцене
+
+```json
+{ "kind": "sculta", "asset": "sculta:tower.sculta", "options": { "pivot": "base" } }
+{ "kind": "sculta", "asset": "", "script": "crystal = cone(0.35, 0.0, h, segs=6)", "params": { "h": 0.9 } }
+{ "kind": "gltf", "path": "hut.glb" }
+...
+"actions": [ { "kind": "play_sfx", "sfx": "thud", "at": "@crate", "once": true } ]
+"audio": { "sample_rate": 48000, "listener": "main_cam", "buses": [ ... ], "sfx": [ { "name": "thud", "bus": "sfx", "spatial": true, "layers": [ ... ] } ] }
+```
+
+Кэш Sculta хранится в `.gera-cache/sculta/<sha256>.glb` (+ `.json`), каталог исключён из git. Sculta вызывается только как внешний процесс.
 
 ---
 
@@ -134,6 +169,7 @@ cargo run -p gera-cli -- test examples/minimal_scene.test.json --randomize-sched
 - `research/07-phase5-native-ecs-and-jobs.md` — собственное Zero-Bevy ядро (`gera-math`, `gera-jobs`, `gera-ecs`).
 - `research/08-phase6-gpu-driven-render.md` — GPU-driven AAA архитектура `gera-render` поверх `wgpu 30` и паритет hardware Vulkan ↔ Lavapipe.
 - `research/09-phase7-deterministic-xpbd-physics-and-streaming.md` — детерминированная SoA XPBD-физика, параллельный DAG-планировщик волн и чанковый стриминг мира.
+- `research/10-phase8-sculta-and-audio.md` — CLI-мост Sculta, SHA-256 кэш, GLB-декодер и детерминированное процедурное аудио.
 - `spec/01-architecture.md` — актуальная слоистая архитектура v0.2 (Zero-Bevy).
 - `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–9 с критериями готовности (DoD).
 

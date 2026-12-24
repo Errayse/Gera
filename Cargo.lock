@@ -308,10 +308,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-audio"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gera-cli"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "gera-audio",
  "gera-core",
  "gera-ecs",
  "gera-headless",
@@ -322,6 +331,7 @@ dependencies = [
  "gera-render",
  "gera-scene",
  "gera-schema",
+ "gera-sculta",
  "gera-stream",
  "gera-test",
  "serde",
@@ -332,6 +342,7 @@ dependencies = [
 name = "gera-core"
 version = "0.2.0"
 dependencies = [
+ "gera-audio",
  "gera-ecs",
  "gera-jobs",
  "gera-math",
@@ -361,6 +372,7 @@ dependencies = [
  "gera-render",
  "gera-scene",
  "gera-schema",
+ "gera-sculta",
  "png",
  "serde",
  "serde_json",
@@ -419,6 +431,7 @@ version = "0.2.0"
 dependencies = [
  "gera-core",
  "gera-schema",
+ "gera-sculta",
  "serde",
  "serde_json",
  "thiserror",
@@ -430,6 +443,16 @@ version = "0.2.0"
 dependencies = [
  "ron",
  "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "gera-sculta"
+version = "0.2.0"
+dependencies = [
+ "gera-schema",
  "serde",
  "serde_json",
  "thiserror",
@@ -452,6 +475,7 @@ dependencies = [
  "gera-inspect",
  "gera-scene",
  "gera-schema",
+ "gera-sculta",
  "png",
  "serde",
  "serde_json",

@@ -12,10 +12,9 @@ pub fn compute_local_aabb(entity: &EntitySpec) -> Aabb3d {
             MeshSpec::Sphere { radius } => {
                 Aabb3d::from_center_half_extents([0.0, 0.0, 0.0], [*radius, *radius, *radius])
             }
-            MeshSpec::Cylinder { radius, height } => Aabb3d::from_center_half_extents(
-                [0.0, 0.0, 0.0],
-                [*radius, *height * 0.5, *radius],
-            ),
+            MeshSpec::Cylinder { radius, height } => {
+                Aabb3d::from_center_half_extents([0.0, 0.0, 0.0], [*radius, *height * 0.5, *radius])
+            }
             MeshSpec::Capsule { radius, length } => Aabb3d::from_center_half_extents(
                 [0.0, 0.0, 0.0],
                 [*radius, *length * 0.5 + *radius, *radius],
@@ -65,5 +64,21 @@ fn aabb_from_collider(collider: Option<&ColliderSpec>) -> Option<Aabb3d> {
             [0.0, 0.0, 0.0],
             [*radius, *length * 0.5 + *radius, *radius],
         )),
+    }
+}
+
+/// Load the real Sculta/GLB geometry for an entity (registering it for rendering) and return its AABB.
+/// Falls back to the declarative heuristic when the asset cannot be resolved (e.g. missing file).
+pub fn resolve_asset_aabb(entity: &EntitySpec) -> Option<Aabb3d> {
+    let mesh = entity.mesh.as_ref()?;
+    if !matches!(
+        mesh,
+        gera_schema::MeshSpec::Sculta { .. } | gera_schema::MeshSpec::Gltf { .. }
+    ) {
+        return None;
+    }
+    match gera_sculta::registry::resolve_mesh(mesh) {
+        Ok(Some(model)) => Some(Aabb3d::new(model.aabb.min, model.aabb.max)),
+        _ => None,
     }
 }

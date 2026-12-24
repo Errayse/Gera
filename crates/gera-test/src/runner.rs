@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use gera_core::{GeraConfig, InputEvent, WorldSnapshot};
 use gera_inspect::{
-    ContactKind, SpatialLintConfig, SpatialLintReport, classify_aabb_pair, lint_spatial, lint_spatial_with_physics,
-    snapshot_matches_selector,
+    ContactKind, SpatialLintConfig, SpatialLintReport, classify_aabb_pair, lint_spatial,
+    lint_spatial_with_physics, snapshot_matches_selector,
 };
 use gera_scene::spawn_scene_headless_with_config;
 use gera_schema::{
@@ -77,6 +77,7 @@ pub fn run_test_file(path: &Path, options: &TestRunOptions) -> Result<TestReport
     }
 
     let scene_path = resolve_scene_path(path, &test_spec.scene);
+    gera_sculta::registry::configure(scene_path.parent(), None, None);
     let scene_spec = load_scene_file(&scene_path)?;
     let scene_val = validate_scene(&scene_spec);
     if !scene_val.valid {
@@ -134,7 +135,9 @@ pub fn run_test_spec(
         app.step_ticks(u64::from(test.ticks));
 
         let snap = app.snapshot();
-        let spatial = lint_spatial_with_physics(&snap, None, options.spatial_config, app.contacts());
+        let audio = app.audio_inspection();
+        let spatial =
+            lint_spatial_with_physics(&snap, None, options.spatial_config, app.contacts());
 
         if let Some(base) = &baseline_snapshot {
             if *base != snap {
@@ -152,6 +155,7 @@ pub fn run_test_spec(
                 assert_spec,
                 &snap,
                 options.spatial_config,
+                &audio,
             )?);
         }
 
@@ -192,6 +196,7 @@ fn evaluate_assert(
     spec: &TestAssertSpec,
     snapshot: &WorldSnapshot,
     spatial_config: SpatialLintConfig,
+    audio: &gera_core::gera_audio::AudioInspection,
 ) -> Result<AssertOutcome, TestError> {
     match spec {
         TestAssertSpec::EntityExists { selector } => {
@@ -312,7 +317,10 @@ fn evaluate_assert(
                         ids.len()
                     )
                 } else {
-                    format!("floating entities (> {max_gap:.4}m): {}", floating.join(", "))
+                    format!(
+                        "floating entities (> {max_gap:.4}m): {}",
+                        floating.join(", ")
+                    )
                 },
             })
         }
@@ -372,9 +380,90 @@ fn evaluate_assert(
                 message: if found {
                     format!("contact verified between '{a}' and '{b}'")
                 } else {
-                    format!(
-                        "no contact between '{a}' and '{b}' (min distance={best_dist:.4}m)"
-                    )
+                    format!("no contact between '{a}' and '{b}' (min distance={best_dist:.4}m)")
+                },
+            })
+        }
+        TestAssertSpec::ScultaModelLoaded {
+            selector,
+            min_triangles,
+        } => {
+            let sel = Selector::parse(selector)?;
+            let ids = snapshot_matches_selector(snapshot, &sel);
+            let mut loaded = Vec::new();
+            let mut problems = Vec::new();
+            for e in snapshot.entities.iter().filter(|e| ids.contains(&e.id)) {
+                let summary = e
+                    .mesh
+                    .as_ref()
+                    .and_then(gera_sculta::registry::summary_for_mesh);
+                match summary {
+                    Some(s) if s.triangles >= *min_triangles && s.triangles > 0 => {
+                        loaded.push(format!(
+                            "@{}: {} submeshes, {} vertices, {} triangles, materials {:?}",
+                            e.name, s.submeshes, s.vertices, s.triangles, s.materials
+                        ));
+                    }
+                    Some(s) => problems.push(format!(
+                        "@{}: only {} triangles (< {min_triangles})",
+                        e.name, s.triangles
+                    )),
+                    None => problems.push(format!("@{}: no resolved Sculta/GLB model", e.name)),
+                }
+            }
+            let passed = !ids.is_empty() && problems.is_empty();
+            Ok(AssertOutcome {
+                index,
+                kind: "sculta_model_loaded".to_owned(),
+                passed,
+                message: if ids.is_empty() {
+                    format!("selector '{selector}' matched 0 entities")
+                } else if passed {
+                    loaded.join("; ")
+                } else {
+                    problems.join("; ")
+                },
+            })
+        }
+        TestAssertSpec::AudioEventFired { sfx, min_count } => {
+            let count = audio.event_counts.get(sfx).copied().unwrap_or(0);
+            let passed = count >= *min_count;
+            Ok(AssertOutcome {
+                index,
+                kind: "audio_event_fired".to_owned(),
+                passed,
+                message: format!("SFX '{sfx}' fired {count} time(s), expected >= {min_count}"),
+            })
+        }
+        TestAssertSpec::AudioBusPeakAbove { bus, min_db } => {
+            let peak = audio
+                .buses
+                .iter()
+                .find(|b| &b.name == bus)
+                .map(|b| b.max_peak_db);
+            let passed = peak.is_some_and(|p| p >= *min_db);
+            Ok(AssertOutcome {
+                index,
+                kind: "audio_bus_peak_above".to_owned(),
+                passed,
+                message: match peak {
+                    Some(p) => {
+                        format!("bus '{bus}' max peak {p:.2} dBFS, expected >= {min_db:.2} dBFS")
+                    }
+                    None => format!("bus '{bus}' does not exist"),
+                },
+            })
+        }
+        TestAssertSpec::AudioNoClipping => {
+            let passed = !audio.clipping_detected;
+            Ok(AssertOutcome {
+                index,
+                kind: "audio_no_clipping".to_owned(),
+                passed,
+                message: if passed {
+                    "no master-bus clipping detected".to_owned()
+                } else {
+                    "master-bus clipping detected".to_owned()
                 },
             })
         }

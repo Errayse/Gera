@@ -38,6 +38,23 @@ enum Command {
         #[arg(long)]
         json_schema: bool,
     },
+    /// Render a scene headless with its procedural audio and print AudioInspection JSON (optionally write WAV)
+    Audio {
+        /// Path to a .json or .ron scene file
+        scene: PathBuf,
+        /// Fixed ticks to simulate (each tick renders sample_rate / hz audio frames)
+        #[arg(long, default_value_t = 120)]
+        ticks: u64,
+        /// Deterministic PRNG seed
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Fixed simulation rate in Hz
+        #[arg(long, default_value_t = 60)]
+        hz: u16,
+        /// Optional output WAV path (16-bit stereo PCM)
+        #[arg(long)]
+        wav: Option<PathBuf>,
+    },
     /// Statically validate a Gera scene, project, or test file (< 100 ms, no ECS/wgpu startup)
     Validate {
         /// Path to a .json or .ron spec file
@@ -84,6 +101,9 @@ enum Command {
         /// Run Spatial Contact Graph linter instead of entity query/observe
         #[arg(long)]
         lint_spatial: bool,
+        /// Include audio state and loaded Sculta models in the JSON output
+        #[arg(long)]
+        audio: bool,
         /// Serve BRP-compatible JSON-RPC 2.0 over HTTP on this address (e.g. 127.0.0.1:15702)
         #[arg(long)]
         serve: Option<String>,
@@ -180,6 +200,13 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Command::Spec { topic, json_schema } => run_spec(topic, json_schema),
+        Command::Audio {
+            scene,
+            ticks,
+            seed,
+            hz,
+            wav,
+        } => run_audio_cmd(&scene, ticks, seed, hz, wav.as_deref()),
         Command::Validate {
             path,
             kind,
@@ -199,6 +226,7 @@ fn main() -> ExitCode {
             since_tick,
             ticks,
             lint_spatial,
+            audio,
             serve,
             seed,
             hz,
@@ -209,6 +237,7 @@ fn main() -> ExitCode {
             since_tick,
             ticks,
             lint_spatial,
+            audio,
             serve.as_deref(),
             seed,
             hz,
@@ -248,6 +277,47 @@ fn main() -> ExitCode {
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
         Command::Bench { entities, ticks } => run_bench_cmd(entities, ticks),
     }
+}
+
+/// Resolve relative Sculta/GLB asset paths against the scene file directory first.
+fn configure_assets(scene_path: &Path) {
+    gera_sculta::registry::configure(scene_path.parent(), None, None);
+}
+
+/// Render a declarative scene headless (including audio) and report audio metrics / write WAV.
+fn run_audio_cmd(path: &Path, ticks: u64, seed: u64, hz: u16, wav: Option<&Path>) -> ExitCode {
+    let scene = match load_scene_file(path) {
+        Ok(scene) => scene,
+        Err(err) => {
+            eprintln!("failed to load scene {}: {err}", path.display());
+            return ExitCode::from(2);
+        }
+    };
+    let report = validate_scene(&scene);
+    if !report.valid {
+        return emit_report(&report, false, false);
+    }
+    configure_assets(path);
+    let (mut app, _loaded) = match spawn_scene_headless(&scene, hz, seed) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("failed to initialize scene: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    app.step_ticks(ticks);
+    if let Some(wav_path) = wav
+        && let Err(err) = fs::write(wav_path, app.audio_wav())
+    {
+        eprintln!("failed to write WAV {}: {err}", wav_path.display());
+        return ExitCode::from(2);
+    }
+    let inspection = serde_json::json!({
+        "audio": app.audio_inspection(),
+        "sculta_models": gera_sculta::registry::registered_models(),
+        "wav": wav.map(|p| p.display().to_string()),
+    });
+    print_json(&inspection)
 }
 
 fn run_spec(topic: SpecTopic, json_schema: bool) -> ExitCode {
@@ -342,6 +412,7 @@ fn run_scene(path: &Path, ticks: u64, seed: u64, hz: u16, json: bool) -> ExitCod
         return emit_report(&report, json, false);
     }
 
+    configure_assets(path);
     let (mut app, loaded) = match spawn_scene_headless(&scene, hz, seed) {
         Ok(res) => res,
         Err(err) => {
@@ -401,6 +472,7 @@ fn run_inspect(
     since_tick: Option<u64>,
     ticks: u64,
     lint_spatial_flag: bool,
+    audio_flag: bool,
     serve_addr: Option<&str>,
     seed: u64,
     hz: u16,
@@ -419,6 +491,7 @@ fn run_inspect(
         return emit_report(&report, json, false);
     }
 
+    configure_assets(path);
     let (app, _loaded) = match spawn_scene_headless(&scene, hz, seed) {
         Ok(res) => res,
         Err(err) => {
@@ -441,6 +514,14 @@ fn run_inspect(
                 ExitCode::from(2)
             }
         };
+    }
+
+    if audio_flag {
+        return print_json(&serde_json::json!({
+            "tick": inspector.app().clock().tick,
+            "audio": inspector.audio(),
+            "sculta_models": gera_sculta::registry::registered_models(),
+        }));
     }
 
     if lint_spatial_flag {
@@ -557,6 +638,7 @@ fn run_render(
         return emit_report(&report, false, false);
     }
 
+    configure_assets(path);
     let (mut app, _loaded) = match spawn_scene_headless(&scene, hz, seed) {
         Ok(res) => res,
         Err(err) => {

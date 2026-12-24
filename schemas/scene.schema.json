@@ -15,6 +15,17 @@
       ],
       "default": null
     },
+    "audio": {
+      "description": "Declarative procedural audio configuration (buses, SFX recipes, listener).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AudioSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cameras": {
       "type": "array",
       "default": [],
@@ -208,8 +219,73 @@
             "kind",
             "name"
           ]
+        },
+        {
+          "description": "Play a declared SFX recipe, optionally positioned at an entity.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "description": "Entity selector providing the 3D position (e.g. \"@crate\").",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "gain": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "play_sfx"
+            },
+            "once": {
+              "description": "Only trigger once per scene run.",
+              "type": "boolean",
+              "default": false
+            },
+            "sfx": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sfx"
+          ]
         }
       ]
+    },
+    "AdsrSpec": {
+      "type": "object",
+      "properties": {
+        "attack": {
+          "type": "number",
+          "format": "float",
+          "default": 0.004999999888241291
+        },
+        "decay": {
+          "type": "number",
+          "format": "float",
+          "default": 0.05000000074505806
+        },
+        "release": {
+          "type": "number",
+          "format": "float",
+          "default": 0.10000000149011612
+        },
+        "sustain": {
+          "type": "number",
+          "format": "float",
+          "default": 0.699999988079071
+        }
+      },
+      "additionalProperties": false
     },
     "AlignSpec": {
       "type": "string",
@@ -249,6 +325,97 @@
       "required": [
         "brightness"
       ]
+    },
+    "AudioBusSpec": {
+      "type": "object",
+      "properties": {
+        "duck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DuckSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gain": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "limiter": {
+          "description": "Enable tanh soft-clip limiter on this bus.",
+          "type": "boolean",
+          "default": false
+        },
+        "mute": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "description": "Bus name. \"master\", \"sfx\", \"music\", \"ambient\", \"voice\" are built in; others are custom.",
+          "type": "string"
+        },
+        "output": {
+          "description": "Output bus (default \"master\"; \"master\" itself has no output).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "AudioSpec": {
+      "description": "Declarative procedural audio section of a scene.",
+      "type": "object",
+      "properties": {
+        "buses": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AudioBusSpec"
+          }
+        },
+        "listener": {
+          "description": "Entity or camera used as the 3D listener (e.g. \"@player\"); default: active camera.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "master_gain": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "master_limiter": {
+          "description": "Soft-clip (tanh) limiter on the master bus (default true).",
+          "type": "boolean",
+          "default": true
+        },
+        "sample_rate": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 48000,
+          "minimum": 0
+        },
+        "sfx": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SfxSpec"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "CameraSpec": {
       "type": "object",
@@ -383,6 +550,39 @@
         }
       ]
     },
+    "DuckSpec": {
+      "description": "Sidechain ducking: lower this bus while \"source\" bus is loud.",
+      "type": "object",
+      "properties": {
+        "amount_db": {
+          "type": "number",
+          "format": "float",
+          "default": 12.0
+        },
+        "attack_ms": {
+          "type": "number",
+          "format": "float",
+          "default": 10.0
+        },
+        "release_ms": {
+          "type": "number",
+          "format": "float",
+          "default": 250.0
+        },
+        "source": {
+          "type": "string"
+        },
+        "threshold_db": {
+          "type": "number",
+          "format": "float",
+          "default": -30.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ]
+    },
     "EntitySpec": {
       "description": "Single semantic entity in a Gera scene.",
       "type": "object",
@@ -474,6 +674,55 @@
       "additionalProperties": false,
       "required": [
         "name"
+      ]
+    },
+    "FilterKindSpec": {
+      "type": "string",
+      "enum": [
+        "low_pass",
+        "high_pass",
+        "band_pass"
+      ]
+    },
+    "FilterSpec": {
+      "type": "object",
+      "properties": {
+        "cutoff_hz": {
+          "type": "number",
+          "format": "float"
+        },
+        "kind": {
+          "$ref": "#/$defs/FilterKindSpec"
+        },
+        "q": {
+          "type": "number",
+          "format": "float",
+          "default": 0.7070000171661377
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "cutoff_hz"
+      ]
+    },
+    "FmSpec": {
+      "type": "object",
+      "properties": {
+        "depth_hz": {
+          "description": "Peak deviation in Hz.",
+          "type": "number",
+          "format": "float"
+        },
+        "rate_hz": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rate_hz",
+        "depth_hz"
       ]
     },
     "LightKind": {
@@ -738,8 +987,9 @@
           "type": "object",
           "properties": {
             "asset": {
-              "description": "Sculta asset URI starting with `sculta:`, e.g. `sculta:assets/hero.sculta`.",
-              "type": "string"
+              "description": "Sculta asset URI starting with `sculta:`, e.g. `sculta:assets/hero.sculta`.\nMay also reference a ready `.glb` (`sculta:assets/hero.glb`). Optional when `script` is set.",
+              "type": "string",
+              "default": ""
             },
             "kind": {
               "type": "string",
@@ -755,6 +1005,9 @@
               "maximum": 255,
               "minimum": 0
             },
+            "options": {
+              "description": "Optional `sculta eval` options (`dialect`, `unit`, `pivot`, `strict`, `smooth`, `critique`, `scene`, `final_part_only`)."
+            },
             "params": {
               "type": "object",
               "additionalProperties": {
@@ -762,12 +1015,18 @@
                 "format": "float"
               },
               "default": {}
+            },
+            "script": {
+              "description": "Inline Sculta-Pipe script source (alternative to `asset`).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": false,
           "required": [
-            "kind",
-            "asset"
+            "kind"
           ]
         },
         {
@@ -870,6 +1129,27 @@
         }
       ]
     },
+    "PitchSweepSpec": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "default": null
+        },
+        "to": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "to"
+      ]
+    },
     "PlaceSpec": {
       "description": "Relational placement so AI agents avoid floating or intersecting objects.",
       "type": "object",
@@ -900,6 +1180,137 @@
       "additionalProperties": false,
       "required": [
         "on"
+      ]
+    },
+    "RolloffSpec": {
+      "type": "string",
+      "enum": [
+        "inverse",
+        "linear",
+        "none"
+      ]
+    },
+    "SfxLayerSpec": {
+      "type": "object",
+      "properties": {
+        "adsr": {
+          "$ref": "#/$defs/AdsrSpec",
+          "default": {
+            "attack": 0.004999999888241291,
+            "decay": 0.05000000074505806,
+            "release": 0.10000000149011612,
+            "sustain": 0.699999988079071
+          }
+        },
+        "delay": {
+          "description": "Start offset in seconds.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "duration": {
+          "description": "Layer duration in seconds.",
+          "type": "number",
+          "format": "float",
+          "default": 0.25
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilterSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fm": {
+          "description": "Vibrato / frequency modulation.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FmSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "frequency": {
+          "type": "number",
+          "format": "float",
+          "default": 440.0
+        },
+        "gain": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "generator": {
+          "$ref": "#/$defs/WaveformSpec",
+          "default": "sine"
+        },
+        "pitch_sweep": {
+          "description": "Linear pitch glide from \"frequency\" to \"pitch_sweep.to\" over \"pitch_sweep.time\" seconds.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PitchSweepSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "SfxSpec": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "type": "string",
+          "default": "sfx"
+        },
+        "gain": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SfxLayerSpec"
+          }
+        },
+        "max_distance": {
+          "type": "number",
+          "format": "float",
+          "default": 50.0
+        },
+        "min_distance": {
+          "type": "number",
+          "format": "float",
+          "default": 1.0
+        },
+        "name": {
+          "type": "string"
+        },
+        "rolloff": {
+          "$ref": "#/$defs/RolloffSpec",
+          "default": "inverse"
+        },
+        "spatial": {
+          "description": "Enable 3D positioning (distance attenuation + stereo panning) relative to the listener.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "layers"
       ]
     },
     "TransformSpec": {
@@ -1036,6 +1447,17 @@
             "radius"
           ]
         }
+      ]
+    },
+    "WaveformSpec": {
+      "type": "string",
+      "enum": [
+        "sine",
+        "triangle",
+        "saw",
+        "square",
+        "white_noise",
+        "pink_noise"
       ]
     }
   }

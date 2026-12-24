@@ -42,10 +42,22 @@ pub fn build_plane(size: [f32; 2]) -> MeshData {
     let hz = size[1].abs().max(0.01) * 0.5;
     let n = [0.0, 1.0, 0.0];
     let vertices = vec![
-        Vertex { position: [-hx, 0.0, -hz], normal: n },
-        Vertex { position: [-hx, 0.0, hz], normal: n },
-        Vertex { position: [hx, 0.0, hz], normal: n },
-        Vertex { position: [hx, 0.0, -hz], normal: n },
+        Vertex {
+            position: [-hx, 0.0, -hz],
+            normal: n,
+        },
+        Vertex {
+            position: [-hx, 0.0, hz],
+            normal: n,
+        },
+        Vertex {
+            position: [hx, 0.0, hz],
+            normal: n,
+        },
+        Vertex {
+            position: [hx, 0.0, -hz],
+            normal: n,
+        },
     ];
     let indices = vec![0, 1, 2, 0, 2, 3];
     MeshData { vertices, indices }
@@ -59,47 +71,65 @@ pub fn build_box(size: [f32; 3], center: [f32; 3]) -> MeshData {
 
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
         // +X
-        ([1.0, 0.0, 0.0], [
-            [cx + hx, cy - hy, cz + hz],
-            [cx + hx, cy - hy, cz - hz],
-            [cx + hx, cy + hy, cz - hz],
-            [cx + hx, cy + hy, cz + hz],
-        ]),
+        (
+            [1.0, 0.0, 0.0],
+            [
+                [cx + hx, cy - hy, cz + hz],
+                [cx + hx, cy - hy, cz - hz],
+                [cx + hx, cy + hy, cz - hz],
+                [cx + hx, cy + hy, cz + hz],
+            ],
+        ),
         // -X
-        ([-1.0, 0.0, 0.0], [
-            [cx - hx, cy - hy, cz - hz],
-            [cx - hx, cy - hy, cz + hz],
-            [cx - hx, cy + hy, cz + hz],
-            [cx - hx, cy + hy, cz - hz],
-        ]),
+        (
+            [-1.0, 0.0, 0.0],
+            [
+                [cx - hx, cy - hy, cz - hz],
+                [cx - hx, cy - hy, cz + hz],
+                [cx - hx, cy + hy, cz + hz],
+                [cx - hx, cy + hy, cz - hz],
+            ],
+        ),
         // +Y
-        ([0.0, 1.0, 0.0], [
-            [cx - hx, cy + hy, cz + hz],
-            [cx + hx, cy + hy, cz + hz],
-            [cx + hx, cy + hy, cz - hz],
-            [cx - hx, cy + hy, cz - hz],
-        ]),
+        (
+            [0.0, 1.0, 0.0],
+            [
+                [cx - hx, cy + hy, cz + hz],
+                [cx + hx, cy + hy, cz + hz],
+                [cx + hx, cy + hy, cz - hz],
+                [cx - hx, cy + hy, cz - hz],
+            ],
+        ),
         // -Y
-        ([0.0, -1.0, 0.0], [
-            [cx - hx, cy - hy, cz - hz],
-            [cx + hx, cy - hy, cz - hz],
-            [cx + hx, cy - hy, cz + hz],
-            [cx - hx, cy - hy, cz + hz],
-        ]),
+        (
+            [0.0, -1.0, 0.0],
+            [
+                [cx - hx, cy - hy, cz - hz],
+                [cx + hx, cy - hy, cz - hz],
+                [cx + hx, cy - hy, cz + hz],
+                [cx - hx, cy - hy, cz + hz],
+            ],
+        ),
         // +Z
-        ([0.0, 0.0, 1.0], [
-            [cx - hx, cy - hy, cz + hz],
-            [cx + hx, cy - hy, cz + hz],
-            [cx + hx, cy + hy, cz + hz],
-            [cx - hx, cy + hy, cz + hz],
-        ]),
+        (
+            [0.0, 0.0, 1.0],
+            [
+                [cx - hx, cy - hy, cz + hz],
+                [cx + hx, cy - hy, cz + hz],
+                [cx + hx, cy + hy, cz + hz],
+                [cx - hx, cy + hy, cz + hz],
+            ],
+        ),
         // -Z
-        ([0.0, 0.0, -1.0], [
-            [cx + hx, cy - hy, cz - hz],
-            [cx - hx, cy - hy, cz - hz],
-            [cx - hx, cy + hy, cz - hz],
-            [cx + hx, cy + hy, cz - hz],
-        ]),
+        (
+            [0.0, 0.0, -1.0],
+            [
+                [cx + hx, cy - hy, cz - hz],
+                [cx - hx, cy - hy, cz - hz],
+                [cx - hx, cy + hy, cz - hz],
+                [cx + hx, cy + hy, cz - hz],
+            ],
+        ),
     ];
 
     let mut vertices = Vec::with_capacity(24);
@@ -108,7 +138,10 @@ pub fn build_box(size: [f32; 3], center: [f32; 3]) -> MeshData {
     for (normal, corners) in faces {
         let base = vertices.len() as u32;
         for pos in corners {
-            vertices.push(Vertex { position: pos, normal });
+            vertices.push(Vertex {
+                position: pos,
+                normal,
+            });
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }

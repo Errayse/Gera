@@ -141,12 +141,7 @@ fn render_graph_topological_order_and_json_summary() {
     assert_eq!(summary.passes.len(), 4);
     assert_eq!(
         summary.execution_order,
-        vec![
-            "shadow_csm",
-            "gpu_cull",
-            "main_pbr_indirect",
-            "hiz_build"
-        ]
+        vec!["shadow_csm", "gpu_cull", "main_pbr_indirect", "hiz_build"]
     );
     let json = must(serde_json::to_string(&summary));
     assert!(json.contains("main_pbr_indirect"));
@@ -154,15 +149,29 @@ fn render_graph_topological_order_and_json_summary() {
 
     // Verify cycle detection rejects invalid graphs
     let mut cyclic = RenderGraph::new();
-    must(cyclic.add_pass(RenderPassNode::new("a", PassKind::Custom, ["res_b"], ["res_a"])));
-    must(cyclic.add_pass(RenderPassNode::new("b", PassKind::Custom, ["res_a"], ["res_b"])));
+    must(cyclic.add_pass(RenderPassNode::new(
+        "a",
+        PassKind::Custom,
+        ["res_b"],
+        ["res_a"],
+    )));
+    must(cyclic.add_pass(RenderPassNode::new(
+        "b",
+        PassKind::Custom,
+        ["res_a"],
+        ["res_b"],
+    )));
     assert!(cyclic.compile().is_err());
 }
 
 #[test]
 fn csm_cascade_splits_are_monotonic_and_stable() {
     let view1 = gera_math::look_at_rh(Vec3::new(0.0, 8.0, 16.0), Vec3::ZERO, Vec3::Y);
-    let view2 = gera_math::look_at_rh(Vec3::new(0.05, 8.0, 16.0), Vec3::new(0.05, 0.0, 0.0), Vec3::Y);
+    let view2 = gera_math::look_at_rh(
+        Vec3::new(0.05, 8.0, 16.0),
+        Vec3::new(0.05, 0.0, 0.0),
+        Vec3::Y,
+    );
     let cfg = CsmConfig::default();
 
     let csm1 = must(compute_csm(
@@ -250,6 +259,7 @@ fn build_10k_scene() -> RenderSceneInput {
         ),
         bounds_sphere: [0.0, -0.5, 0.0, 60.0],
         mesh: PrimitiveMesh::Plane,
+        mesh_id: None,
         material_id: 0,
         entity_id: 0,
         flags: 0,
@@ -272,6 +282,7 @@ fn build_10k_scene() -> RenderSceneInput {
             ),
             bounds_sphere: [0.0; 4],
             mesh,
+            mesh_id: None,
             material_id: 1 + i,
             entity_id: 1 + i,
             flags: 0,
@@ -301,6 +312,7 @@ fn build_10k_scene() -> RenderSceneInput {
             ),
             bounds_sphere: [0.0; 4],
             mesh,
+            mesh_id: None,
             material_id: 1 + (i % 4),
             entity_id: 10 + i,
             flags: 0,
@@ -365,17 +377,18 @@ fn gpu_driven_10k_instances_indirect_pbr_and_csm_shadows() {
         s.visible_instances > 0,
         "expected visible instances in camera frustum"
     );
-    assert_eq!(
-        s.visible_instances + s.culled_instances,
-        s.total_instances
-    );
+    assert_eq!(s.visible_instances + s.culled_instances, s.total_instances);
     assert!(
         s.indirect_draw_calls <= 5 && s.indirect_draw_calls > 0,
         "expected <= 5 indirect draw calls for 10k+ instances, got {}",
         s.indirect_draw_calls
     );
     assert_eq!(s.csm_cascades, 3);
-    assert!(s.hiz_mips >= 4, "expected >= 4 Hi-Z mips, got {}", s.hiz_mips);
+    assert!(
+        s.hiz_mips >= 4,
+        "expected >= 4 Hi-Z mips, got {}",
+        s.hiz_mips
+    );
     assert!(s.meshlet_count > 0);
 
     let unique = count_unique_colors(&target.rgba);
@@ -397,6 +410,7 @@ fn headless_render_is_bitwise_deterministic() {
                 ),
                 bounds_sphere: [0.0; 4],
                 mesh: PrimitiveMesh::Plane,
+                mesh_id: None,
                 material_id: 0,
                 entity_id: 1,
                 flags: 0,
@@ -409,6 +423,7 @@ fn headless_render_is_bitwise_deterministic() {
                 ),
                 bounds_sphere: [0.0; 4],
                 mesh: PrimitiveMesh::Cube,
+                mesh_id: None,
                 material_id: 1,
                 entity_id: 2,
                 flags: 0,
@@ -421,6 +436,7 @@ fn headless_render_is_bitwise_deterministic() {
                 ),
                 bounds_sphere: [0.0; 4],
                 mesh: PrimitiveMesh::Sphere,
+                mesh_id: None,
                 material_id: 2,
                 entity_id: 3,
                 flags: 0,
@@ -478,7 +494,10 @@ fn headless_render_is_bitwise_deterministic() {
     let f1 = must(r1.render_scene(&scene, &opts));
     let f2 = must(r2.render_scene(&scene, &opts));
 
-    assert_eq!(f1.rgba, f2.rgba, "two independent renders must be bitwise identical");
+    assert_eq!(
+        f1.rgba, f2.rgba,
+        "two independent renders must be bitwise identical"
+    );
     assert_eq!(f1.stats.visible_instances, f2.stats.visible_instances);
     assert_eq!(f1.stats.culled_instances, f2.stats.culled_instances);
 }

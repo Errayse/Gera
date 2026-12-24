@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
@@ -6,6 +7,7 @@ use std::sync::Mutex;
 use gera_core::{Aabb3d, EntityId, EntitySnapshot, Transform3d, WorldSnapshot};
 use gera_inspect::snapshot_matches_selector;
 use gera_math::{EulerRot, Mat4, Quat, Vec3, Vec4};
+use gera_render::meshlet::{MeshData as RenderMeshData, PbrVertex};
 use gera_render::{
     CameraSpec, GeraRenderOptions, GeraRenderer, PrimitiveMesh, RenderInstance, RenderLight,
     RenderMaterial, RenderSceneInput, RenderStats,
@@ -107,6 +109,8 @@ struct PanelSpec {
 /// targeting Vulkan (including Mesa Lavapipe CPU) with 0 X11/Winit dependencies.
 pub struct HeadlessRenderer {
     gpu: Mutex<GeraRenderer>,
+    /// Uploaded dynamic submeshes keyed by "<model key>#<submesh index>".
+    uploaded: Mutex<BTreeMap<String, u32>>,
     adapter_name: String,
     backend: String,
 }
@@ -118,6 +122,7 @@ impl HeadlessRenderer {
         let backend = gpu.backend().to_owned();
         Ok(Self {
             gpu: Mutex::new(gpu),
+            uploaded: Mutex::new(BTreeMap::new()),
             adapter_name,
             backend,
         })
@@ -143,7 +148,6 @@ impl HeadlessRenderer {
         let focus_aabb = compute_focus_aabb(snapshot, options.focus.as_deref())?;
         let panels = build_panels(snapshot, options, width, height, &focus_aabb)?;
         let lights = build_lights(snapshot);
-        let (instances, materials) = build_render_scene_objects(&snapshot.entities);
 
         let mut rgba = vec![0u8; (width * height * 4) as usize];
         let mut panel_manifests = Vec::with_capacity(panels.len());
@@ -152,6 +156,12 @@ impl HeadlessRenderer {
             .gpu
             .lock()
             .map_err(|_| HeadlessError::Render("renderer mutex poisoned".to_owned()))?;
+        let mut uploaded = self
+            .uploaded
+            .lock()
+            .map_err(|_| HeadlessError::Render("upload cache mutex poisoned".to_owned()))?;
+        let (instances, materials) =
+            build_render_scene_objects(&snapshot.entities, &mut gpu, &mut uploaded);
 
         for panel in &panels {
             let [vx, vy, vw, vh] = panel.viewport;
@@ -190,7 +200,18 @@ impl HeadlessRenderer {
             if matches!(options.view, RenderView::Single { .. }) && pw == width && ph == height {
                 rgba = target.rgba;
             } else {
-                blit_panel(&mut rgba, width, height, vx, vy, vw, vh, &target.rgba, pw, ph);
+                blit_panel(
+                    &mut rgba,
+                    width,
+                    height,
+                    vx,
+                    vy,
+                    vw,
+                    vh,
+                    &target.rgba,
+                    pw,
+                    ph,
+                );
             }
 
             let view = look_at_rh_mat4(panel.cam_pos, panel.cam_target, panel.cam_up);
@@ -277,8 +298,60 @@ fn blit_panel(
     }
 }
 
+fn tangent_for(normal: [f32; 3]) -> [f32; 4] {
+    let n = Vec3::from_array(normal);
+    let reference = if n.y.abs() < 0.99 { Vec3::Y } else { Vec3::X };
+    let t = reference.cross(n).normalize_or_zero();
+    [t.x, t.y, t.z, 1.0]
+}
+
+fn bounding_sphere(vertices: &[PbrVertex]) -> [f32; 4] {
+    if vertices.is_empty() {
+        return [0.0; 4];
+    }
+    let mut min_p = Vec3::splat(f32::INFINITY);
+    let mut max_p = Vec3::splat(f32::NEG_INFINITY);
+    for v in vertices {
+        let p = Vec3::from_array(v.position);
+        min_p = min_p.min(p);
+        max_p = max_p.max(p);
+    }
+    let center = (min_p + max_p) * 0.5;
+    let mut radius_sq = 0.0_f32;
+    for v in vertices {
+        radius_sq = radius_sq.max((Vec3::from_array(v.position) - center).length_squared());
+    }
+    [center.x, center.y, center.z, radius_sq.sqrt()]
+}
+
+/// Convert a decoded glTF submesh into renderer mesh data (PBR vertices with tangents).
+pub fn submesh_to_render_mesh(sub: &gera_sculta::GltfSubmesh) -> RenderMeshData {
+    let vertices: Vec<PbrVertex> = sub
+        .positions
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let normal = sub.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
+            PbrVertex {
+                position: *p,
+                normal,
+                uv: sub.uvs.get(i).copied().unwrap_or([0.0, 0.0]),
+                tangent: tangent_for(normal),
+            }
+        })
+        .collect();
+    let bounding_sphere = bounding_sphere(&vertices);
+    RenderMeshData {
+        vertices,
+        indices: sub.indices.clone(),
+        bounding_sphere,
+    }
+}
+
 fn build_render_scene_objects(
     entities: &[EntitySnapshot],
+    gpu: &mut GeraRenderer,
+    uploaded: &mut BTreeMap<String, u32>,
 ) -> (Vec<RenderInstance>, Vec<RenderMaterial>) {
     let mut instances = Vec::with_capacity(entities.len());
     let mut materials = Vec::with_capacity(entities.len());
@@ -333,6 +406,65 @@ fn build_render_scene_objects(
         };
 
         let entity_tf = transform_to_mat4(&e.transform);
+
+        // Sculta / GLB models: one render instance per submesh with its own PBR material.
+        if let Some(mesh_spec) = &e.mesh
+            && matches!(mesh_spec, MeshSpec::Sculta { .. } | MeshSpec::Gltf { .. })
+            && let Some(key) = gera_sculta::registry::mesh_key(mesh_spec)
+        {
+            let model_opt = match gera_sculta::registry::get_model(&key) {
+                Some(m) => Some(m),
+                None => gera_sculta::registry::resolve_mesh(mesh_spec)
+                    .ok()
+                    .flatten(),
+            };
+            if let Some(asset) = model_opt {
+                for (si, sub) in asset.submeshes.iter().enumerate() {
+                    let upload_key = format!("{key}#{si}");
+                    let mesh_id = match uploaded.get(&upload_key) {
+                        Some(&id) => id,
+                        None => {
+                            let id = gpu.register_mesh(&submesh_to_render_mesh(sub));
+                            uploaded.insert(upload_key, id);
+                            id
+                        }
+                    };
+                    let mat = if let Some(m) = &e.material {
+                        RenderMaterial {
+                            base_color: m.base_color,
+                            emissive: m.emissive.unwrap_or([0.0, 0.0, 0.0]),
+                            roughness: m.roughness.clamp(0.04, 1.0),
+                            metallic: m.metallic.clamp(0.0, 1.0),
+                            ao: 1.0,
+                            normal_strength: 0.0,
+                        }
+                    } else {
+                        let gm = &sub.material;
+                        RenderMaterial {
+                            base_color: gm.base_color,
+                            emissive: gm.emissive,
+                            roughness: gm.roughness.clamp(0.04, 1.0),
+                            metallic: gm.metallic.clamp(0.0, 1.0),
+                            ao: 1.0,
+                            normal_strength: 0.0,
+                        }
+                    };
+                    let material_id = materials.len() as u32;
+                    materials.push(mat);
+                    instances.push(RenderInstance {
+                        model: entity_tf,
+                        bounds_sphere: [0.0; 4],
+                        mesh: PrimitiveMesh::Cube,
+                        mesh_id: Some(mesh_id),
+                        material_id,
+                        entity_id: e.id.0 as u32,
+                        flags: 0,
+                    });
+                }
+                continue;
+            }
+        }
+
         let model =
             entity_tf * Mat4::from_translation(local_offset) * Mat4::from_scale(local_scale);
 
@@ -363,6 +495,7 @@ fn build_render_scene_objects(
             model,
             bounds_sphere: [0.0; 4],
             mesh,
+            mesh_id: None,
             material_id,
             entity_id: e.id.0 as u32,
             flags: 0,

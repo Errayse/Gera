@@ -1,0 +1,4 @@
+# Small hut, exported as the final part only
+_walls = box(1.4, 1.2, 1.0) | mat("wood", color=(0.5, 0.32, 0.18), roughness=0.8)
+_roof = box(1.7, 1.5, 0.25) | move(0, 0, 1.0) | mat("thatch", color=(0.75, 0.62, 0.3), roughness=0.95)
+hut = _walls | add(_roof)

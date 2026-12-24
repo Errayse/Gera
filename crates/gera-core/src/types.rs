@@ -322,6 +322,9 @@ pub struct WorldCheckpoint {
     pub active_inputs: BTreeMap<String, InputEvent>,
     pub input_log: Vec<InputEvent>,
     pub emitted_events: Vec<EmittedEvent>,
+    /// Audio engine state (voices, buses, event log, rendered PCM).
+    pub audio: Option<gera_audio::AudioEngine>,
+    pub audio_scene: Option<gera_schema::AudioSpec>,
 }
 
 /// Physics contact record detected by `gera-physics` for a pair of entities.

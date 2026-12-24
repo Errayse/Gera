@@ -6,13 +6,240 @@ use gera_core::{EntitySpawn, GeraApp, Transform3d};
 use gera_ecs::World;
 use gera_jobs::{JobMode, JobPool};
 use gera_math::{Mat4, Quat, Vec3, WorldPos};
-use gera_physics::{BodyDesc, BodyType, BroadphaseMode, ColliderShape, PhysicsConfig, PhysicsWorld};
-use gera_stream::{ProceduralChunkProvider, StreamConfig, WorldStreamer};
+use gera_physics::{
+    BodyDesc, BodyType, BroadphaseMode, ColliderShape, PhysicsConfig, PhysicsWorld,
+};
 use gera_render::{
     CameraSpec, GeraRenderOptions, GeraRenderer, PrimitiveMesh, RenderInstance, RenderLight,
     RenderMaterial, RenderSceneInput,
 };
+use gera_stream::{ProceduralChunkProvider, StreamConfig, WorldStreamer};
 use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+pub struct ScultaBench {
+    pub available: bool,
+    pub sculta_version: String,
+    pub glb_bytes: usize,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub submeshes: usize,
+    pub meshlets: usize,
+    pub cold_eval_ms: f64,
+    pub cache_hit_ms: f64,
+    pub glb_decode_us: f64,
+    pub meshletize_us: f64,
+    pub cache_speedup: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AudioBench {
+    pub sample_rate: u32,
+    pub voices: usize,
+    pub layers_per_voice: usize,
+    pub ticks: usize,
+    pub audio_seconds: f64,
+    pub synth_and_mix_ms_per_tick: f64,
+    pub realtime_factor: f64,
+    pub wav_bytes: usize,
+    pub pcm_hash: String,
+    pub determinism_verified: bool,
+}
+
+const BENCH_SCULTA_SCRIPT: &str = r#"
+_base = box(1.6, 1.6, 0.2) | mat("stone", color=(0.55, 0.55, 0.5), roughness=0.9)
+_shaft = cyl(0.55, 2.2, segs=32) | move(0, 0, 0.2) | mat("plaster", color=(0.85, 0.8, 0.7), roughness=0.7)
+_roof = cone(0.85, 0.0, 0.9, segs=32) | move(0, 0, 2.4) | mat("tiles", color=(0.7, 0.25, 0.15), roughness=0.6)
+_door = box(0.35, 0.2, 0.7) | move(0, -0.5, 0.2) | mat("wood", color=(0.35, 0.2, 0.1))
+tower = _base | add(_shaft) | add(_roof) | add(_door)
+"#;
+
+fn run_sculta_bench() -> ScultaBench {
+    use gera_render::meshlet::{
+        DEFAULT_MAX_MESHLET_TRIANGLES, DEFAULT_MAX_MESHLET_VERTICES, build_meshlets,
+    };
+    let cache_dir = std::env::temp_dir().join(format!("gera-bench-sculta-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache_dir);
+    let bridge = gera_sculta::ScultaBridge::new(gera_sculta::BridgeConfig {
+        binary: None,
+        cache_dir: cache_dir.clone(),
+        base_dir: std::path::PathBuf::from("."),
+    });
+    // Unique source per run (comment with nanos) to force a cold cache miss.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let request = gera_sculta::ModelRequest::new(gera_sculta::AssetSource::InlineScript(format!(
+        "{BENCH_SCULTA_SCRIPT}# bench nonce {nonce}
+"
+    )));
+    let mut out = ScultaBench {
+        available: false,
+        sculta_version: String::new(),
+        glb_bytes: 0,
+        vertices: 0,
+        triangles: 0,
+        submeshes: 0,
+        meshlets: 0,
+        cold_eval_ms: 0.0,
+        cache_hit_ms: 0.0,
+        glb_decode_us: 0.0,
+        meshletize_us: 0.0,
+        cache_speedup: 0.0,
+    };
+    let t0 = Instant::now();
+    let Ok(cold) = bridge.load(&request) else {
+        return out;
+    };
+    out.cold_eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let t1 = Instant::now();
+    let hit = bridge.load(&request);
+    out.cache_hit_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    out.available = hit.as_ref().is_ok_and(|h| h.cache_hit);
+    out.sculta_version = cold.metadata.sculta_version.clone();
+    out.glb_bytes = cold.glb.len();
+    out.vertices = cold.model.vertex_count();
+    out.triangles = cold.model.triangle_count();
+    out.submeshes = cold.model.submeshes.len();
+
+    let runs = 200;
+    let td = Instant::now();
+    for _ in 0..runs {
+        let m = gera_sculta::decode_glb(&cold.glb, &gera_sculta::GlbDecodeOptions::default());
+        std::hint::black_box(&m);
+    }
+    out.glb_decode_us = td.elapsed().as_secs_f64() * 1e6 / runs as f64;
+
+    let meshes: Vec<gera_render::meshlet::MeshData> = cold
+        .model
+        .submeshes
+        .iter()
+        .map(gera_headless::submesh_to_render_mesh)
+        .collect();
+    let tm = Instant::now();
+    let mut meshlets = 0usize;
+    for _ in 0..runs {
+        meshlets = 0;
+        for m in &meshes {
+            meshlets += build_meshlets(
+                &m.vertices,
+                &m.indices,
+                DEFAULT_MAX_MESHLET_VERTICES,
+                DEFAULT_MAX_MESHLET_TRIANGLES,
+            )
+            .meshlets
+            .len();
+        }
+    }
+    out.meshletize_us = tm.elapsed().as_secs_f64() * 1e6 / runs as f64;
+    out.meshlets = meshlets;
+    out.cache_speedup = if out.cache_hit_ms > 0.0 {
+        out.cold_eval_ms / out.cache_hit_ms
+    } else {
+        0.0
+    };
+    let _ = std::fs::remove_dir_all(&cache_dir);
+    out
+}
+
+fn run_audio_bench() -> AudioBench {
+    use gera_audio::{
+        Adsr, AudioConfig, AudioEngine, Filter, FilterKind, PlayParams, SfxLayer, SfxRecipe,
+        Waveform,
+    };
+    let build = || {
+        let mut e = AudioEngine::new(AudioConfig {
+            seed: 8,
+            max_voices: 512,
+            ..AudioConfig::default()
+        });
+        let waves = [
+            Waveform::Sine,
+            Waveform::Saw,
+            Waveform::Square,
+            Waveform::Triangle,
+            Waveform::WhiteNoise,
+            Waveform::PinkNoise,
+        ];
+        for (i, w) in waves.iter().enumerate() {
+            e.register_recipe(SfxRecipe {
+                name: format!("r{i}"),
+                bus: ["sfx", "music", "ambient"][i % 3].to_owned(),
+                gain: 0.2,
+                spatial: i % 2 == 0,
+                rolloff: gera_audio::Rolloff::Inverse,
+                min_distance: 1.0,
+                max_distance: 60.0,
+                layers: vec![
+                    SfxLayer {
+                        generator: *w,
+                        frequency: 110.0 * (i as f32 + 1.0),
+                        duration: 1.5,
+                        adsr: Adsr::default(),
+                        filter: Some(Filter {
+                            kind: FilterKind::LowPass,
+                            cutoff_hz: 3000.0,
+                            q: 0.8,
+                        }),
+                        pitch_sweep: Some(gera_audio::PitchSweep {
+                            to: 80.0,
+                            time: None,
+                        }),
+                        ..SfxLayer::default()
+                    },
+                    SfxLayer {
+                        generator: Waveform::Sine,
+                        frequency: 440.0,
+                        duration: 1.0,
+                        fm: Some(gera_audio::Fm {
+                            rate_hz: 5.0,
+                            depth_hz: 12.0,
+                        }),
+                        ..SfxLayer::default()
+                    },
+                ],
+            });
+        }
+        e
+    };
+    let ticks = 600usize; // 10 seconds at 60 Hz
+    let run = || {
+        let mut e = build();
+        let t0 = Instant::now();
+        let mut synth_time = 0.0;
+        for t in 0..ticks {
+            if t % 4 == 0 {
+                let x = (t as f32 * 0.37).sin() * 20.0;
+                e.play(
+                    &format!("r{}", (t / 4) % 6),
+                    &PlayParams {
+                        position: Some([x, 0.0, -5.0]),
+                        ..PlayParams::default()
+                    },
+                );
+            }
+            e.render_tick();
+        }
+        synth_time += t0.elapsed().as_secs_f64();
+        (e, synth_time)
+    };
+    let (e, elapsed) = run();
+    let (e2, _) = run();
+    let audio_seconds = ticks as f64 / 60.0;
+    AudioBench {
+        sample_rate: e.sample_rate(),
+        voices: e.active_voice_count(),
+        layers_per_voice: 2,
+        ticks,
+        audio_seconds,
+        synth_and_mix_ms_per_tick: elapsed * 1000.0 / ticks as f64,
+        realtime_factor: audio_seconds / elapsed.max(1e-9),
+        wav_bytes: e.wav_bytes().len(),
+        pcm_hash: e.pcm_hash_hex(),
+        determinism_verified: e.pcm_hash_hex() == e2.pcm_hash_hex(),
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Pos(Vec3);
@@ -84,6 +311,8 @@ pub struct BenchReport {
     pub render_gpu_driven: Option<RenderGpuDrivenBench>,
     pub physics_1000_bodies: Physics1000Bench,
     pub world_streaming: WorldStreamingBench,
+    pub sculta_assets: ScultaBench,
+    pub audio: AudioBench,
 }
 
 fn read_proc_rss_kb() -> (u64, u64) {
@@ -170,6 +399,7 @@ fn run_gpu_driven_10k_bench() -> Option<RenderGpuDrivenBench> {
         ),
         bounds_sphere: [0.0, -0.5, 0.0, 85.0],
         mesh: PrimitiveMesh::Plane,
+        mesh_id: None,
         material_id: 0,
         entity_id: 0,
         flags: 0,
@@ -192,6 +422,7 @@ fn run_gpu_driven_10k_bench() -> Option<RenderGpuDrivenBench> {
             ),
             bounds_sphere: [0.0; 4],
             mesh: prims[(i as usize) % prims.len()],
+            mesh_id: None,
             material_id: 1 + (i % 4),
             entity_id: 1 + i,
             flags: 0,
@@ -338,6 +569,12 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
     // 5. Open-world chunk streaming + Floating Origin benchmark
     let world_streaming = run_world_streaming_bench();
 
+    // 6. Sculta CLI bridge: cold eval, SHA-256 cache hit, GLB decode, meshletize
+    let sculta_assets = run_sculta_bench();
+
+    // 7. Deterministic procedural audio: DSP synthesis + bus mixing
+    let audio = run_audio_bench();
+
     let (_, rss_peak_hwm_kb) = read_proc_rss_kb();
     let binary_bytes = std::env::current_exe()
         .ok()
@@ -366,9 +603,10 @@ pub fn run_benchmark(entities: usize, ticks: usize) -> BenchReport {
         render_gpu_driven,
         physics_1000_bodies,
         world_streaming,
+        sculta_assets,
+        audio,
     }
 }
-
 
 fn build_bench_physics_world(broadphase: BroadphaseMode) -> PhysicsWorld {
     let mut world = PhysicsWorld::new(PhysicsConfig {
@@ -494,7 +732,11 @@ fn run_world_streaming_bench() -> WorldStreamingBench {
 
     let t0 = Instant::now();
     for i in 0..ticks {
-        let pos = WorldPos::new(start_x + (i as f64) * step_m, 0.0, 50_000.0 + (i as f64) * 15.0);
+        let pos = WorldPos::new(
+            start_x + (i as f64) * step_m,
+            0.0,
+            50_000.0 + (i as f64) * 15.0,
+        );
         streamer.update(pos, &provider);
         let local = streamer.world_to_local(pos);
         max_local_coord_m = max_local_coord_m.max(local.x.abs()).max(local.z.abs());

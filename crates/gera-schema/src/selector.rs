@@ -15,10 +15,7 @@ pub enum Selector {
     Name(String),
     Tag(String),
     Has(String),
-    Near {
-        target: Box<Selector>,
-        radius: f32,
-    },
+    Near { target: Box<Selector>, radius: f32 },
     Not(Box<Selector>),
     And(Box<Selector>, Box<Selector>),
     Or(Box<Selector>, Box<Selector>),
@@ -160,23 +157,38 @@ fn tokenize(input: &str) -> Result<Vec<Token>, SelectorError> {
         let pos = i;
         match b {
             b'(' => {
-                tokens.push(Token { pos, kind: TokenKind::LParen });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::LParen,
+                });
                 i += 1;
             }
             b')' => {
-                tokens.push(Token { pos, kind: TokenKind::RParen });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::RParen,
+                });
                 i += 1;
             }
             b',' => {
-                tokens.push(Token { pos, kind: TokenKind::Comma });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::Comma,
+                });
                 i += 1;
             }
             b'@' => {
-                tokens.push(Token { pos, kind: TokenKind::At });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::At,
+                });
                 i += 1;
             }
             b':' => {
-                tokens.push(Token { pos, kind: TokenKind::Colon });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::Colon,
+                });
                 i += 1;
             }
             _ if is_word_byte(b) => {
@@ -185,10 +197,16 @@ fn tokenize(input: &str) -> Result<Vec<Token>, SelectorError> {
                     i += 1;
                 }
                 let word = input[start..i].to_owned();
-                tokens.push(Token { pos, kind: TokenKind::Word(word) });
+                tokens.push(Token {
+                    pos,
+                    kind: TokenKind::Word(word),
+                });
             }
             _ => {
-                let ch = input[i..].chars().next().map_or_else(String::new, |c| c.to_string());
+                let ch = input[i..]
+                    .chars()
+                    .next()
+                    .map_or_else(String::new, |c| c.to_string());
                 return Err(SelectorError::UnexpectedToken {
                     pos,
                     found: ch,
@@ -226,7 +244,9 @@ impl Parser {
     }
 
     fn eof_pos(&self) -> usize {
-        self.tokens.last().map_or(0, |t| t.pos + t.kind.describe().len())
+        self.tokens
+            .last()
+            .map_or(0, |t| t.pos + t.kind.describe().len())
     }
 
     fn parse_or(&mut self) -> Result<Selector, SelectorError> {
@@ -270,7 +290,10 @@ impl Parser {
             TokenKind::LParen => {
                 let inner = self.parse_or()?;
                 match self.next() {
-                    Some(Token { kind: TokenKind::RParen, .. }) => Ok(inner),
+                    Some(Token {
+                        kind: TokenKind::RParen,
+                        ..
+                    }) => Ok(inner),
                     Some(other) => Err(SelectorError::UnexpectedToken {
                         pos: other.pos,
                         found: other.kind.describe(),
@@ -317,7 +340,10 @@ impl Parser {
 
     fn expect_ident(&mut self) -> Result<String, SelectorError> {
         match self.next() {
-            Some(Token { pos, kind: TokenKind::Word(w) }) => {
+            Some(Token {
+                pos,
+                kind: TokenKind::Word(w),
+            }) => {
                 if is_valid_ident(&w) {
                     Ok(w)
                 } else {
@@ -338,7 +364,10 @@ impl Parser {
 
     fn expect_colon(&mut self) -> Result<(), SelectorError> {
         match self.next() {
-            Some(Token { kind: TokenKind::Colon, .. }) => Ok(()),
+            Some(Token {
+                kind: TokenKind::Colon,
+                ..
+            }) => Ok(()),
             Some(other) => Err(SelectorError::UnexpectedToken {
                 pos: other.pos,
                 found: other.kind.describe(),
@@ -353,7 +382,10 @@ impl Parser {
 
     fn expect_lparen(&mut self) -> Result<(), SelectorError> {
         match self.next() {
-            Some(Token { kind: TokenKind::LParen, .. }) => Ok(()),
+            Some(Token {
+                kind: TokenKind::LParen,
+                ..
+            }) => Ok(()),
             Some(other) => Err(SelectorError::UnexpectedToken {
                 pos: other.pos,
                 found: other.kind.describe(),
@@ -368,7 +400,10 @@ impl Parser {
 
     fn expect_rparen(&mut self) -> Result<(), SelectorError> {
         match self.next() {
-            Some(Token { kind: TokenKind::RParen, .. }) => Ok(()),
+            Some(Token {
+                kind: TokenKind::RParen,
+                ..
+            }) => Ok(()),
             Some(other) => Err(SelectorError::UnexpectedToken {
                 pos: other.pos,
                 found: other.kind.describe(),
@@ -383,7 +418,10 @@ impl Parser {
 
     fn expect_comma(&mut self) -> Result<(), SelectorError> {
         match self.next() {
-            Some(Token { kind: TokenKind::Comma, .. }) => Ok(()),
+            Some(Token {
+                kind: TokenKind::Comma,
+                ..
+            }) => Ok(()),
             Some(other) => Err(SelectorError::UnexpectedToken {
                 pos: other.pos,
                 found: other.kind.describe(),
@@ -398,11 +436,16 @@ impl Parser {
 
     fn expect_positive_f32(&mut self) -> Result<f32, SelectorError> {
         match self.next() {
-            Some(Token { pos, kind: TokenKind::Word(raw) }) => {
-                let parsed = raw.parse::<f32>().map_err(|_| SelectorError::InvalidRadius {
-                    pos,
-                    raw: raw.clone(),
-                })?;
+            Some(Token {
+                pos,
+                kind: TokenKind::Word(raw),
+            }) => {
+                let parsed = raw
+                    .parse::<f32>()
+                    .map_err(|_| SelectorError::InvalidRadius {
+                        pos,
+                        raw: raw.clone(),
+                    })?;
                 if parsed.is_finite() && parsed > 0.0 {
                     Ok(parsed)
                 } else {
