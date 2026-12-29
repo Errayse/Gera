@@ -103,3 +103,13 @@ pub struct GpuHizUniforms {
     pub src_size: [u32; 2],
     pub dst_size: [u32; 2],
 }
+
+/// Uniforms for the Visibility Buffer fullscreen resolve pass (`32` bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct GpuResolveParams {
+    /// `[width, height, 1/width, 1/height]`.
+    pub screen_size: [f32; 4],
+    /// `rgb` = linear clear color, `w` = vis_mode (`0`=PBR+DDGI, `1`=MeshletID, `2`=TriID, `3`=DDGI-only).
+    pub clear_color: [f32; 4],
+}

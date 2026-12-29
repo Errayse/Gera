@@ -305,6 +305,320 @@
           "required": [
             "kind"
           ]
+        },
+        {
+          "description": "Verify procedural skeletal animation sampling + blending + skinning palette is bitwise deterministic at `tick`.",
+          "type": "object",
+          "properties": {
+            "joints": {
+              "type": "integer",
+              "format": "uint",
+              "default": 16,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "anim_pose_deterministic"
+            },
+            "tick": {
+              "type": "integer",
+              "format": "uint64",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Load a declarative UI JSON spec, run deterministic layout, and verify node count / interactivity / layout hash stability.",
+          "type": "object",
+          "properties": {
+            "expected_interactive": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "ui_snapshot_valid"
+            },
+            "min_nodes": {
+              "type": "integer",
+              "format": "uint",
+              "default": 1,
+              "minimum": 0
+            },
+            "ui_path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ui_path"
+          ]
+        },
+        {
+          "description": "Verify deterministic navmesh build + A* + funnel pathfinding yields bit-identical path_hash.",
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "kind": {
+              "type": "string",
+              "const": "nav_path_deterministic"
+            },
+            "max_length": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "default": null
+            },
+            "min_length": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "default": null
+            },
+            "smooth": {
+              "type": "boolean",
+              "default": true
+            },
+            "start": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "start",
+            "goal"
+          ]
+        },
+        {
+          "description": "Проверить детерминированность скрипта и, при необходимости, значение поля.",
+          "type": "object",
+          "properties": {
+            "entity": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "expected": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double",
+              "default": null
+            },
+            "expected_state_hash": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "field": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "script_deterministic"
+            },
+            "scene": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "script": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "ticks": {
+              "type": "integer",
+              "format": "uint64",
+              "default": 20,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Проверить детерминированность hot-reload и число применённых/отклонённых изменений.",
+          "type": "object",
+          "properties": {
+            "expected_applied": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "expected_rejected": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "expected_reload_hash": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "hot_reload_deterministic"
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Проверить бюджет треугольников и детерминированность разреза виртуальной геометрии.",
+          "type": "object",
+          "properties": {
+            "error_threshold": {
+              "type": "number",
+              "format": "float",
+              "default": 0.0
+            },
+            "kind": {
+              "type": "string",
+              "const": "virtual_geometry_budget"
+            },
+            "min_levels": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "render": {
+              "description": "Дополнительно дважды отрендерить кадр через Visibility Buffer.",
+              "type": "boolean",
+              "default": false
+            },
+            "scene": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "triangle_budget": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 10000,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.",
+          "type": "object",
+          "properties": {
+            "ddgi": {
+              "type": "boolean",
+              "default": true
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 240,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "image_matches_reference"
+            },
+            "max_mae": {
+              "type": "number",
+              "format": "double",
+              "default": 1.5
+            },
+            "min_psnr_db": {
+              "type": "number",
+              "format": "double",
+              "default": 38.0
+            },
+            "min_ssim": {
+              "type": "number",
+              "format": "double",
+              "default": 0.99
+            },
+            "reference_png": {
+              "type": "string"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 320,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reference_png"
+          ]
         }
       ]
     },

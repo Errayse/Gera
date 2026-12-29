@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "viewport": [
+    640,
+    360
+  ],
+  "root": {
+    "id": "demo_hud_root",
+    "role": "container",
+    "style": {
+      "direction": "column",
+      "width": {
+        "mode": "percent",
+        "value": 100
+      },
+      "height": {
+        "mode": "percent",
+        "value": 100
+      },
+      "padding": {
+        "left": 16,
+        "right": 16,
+        "top": 16,
+        "bottom": 16
+      },
+      "gap": 12,
+      "justify_content": "space_between",
+      "align_items": "stretch",
+      "background": [
+        0.06,
+        0.08,
+        0.12,
+        1
+      ]
+    },
+    "children": [
+      {
+        "id": "header_panel",
+        "role": "panel",
+        "style": {
+          "direction": "row",
+          "width": {
+            "mode": "percent",
+            "value": 100
+          },
+          "height": {
+            "mode": "px",
+            "value": 48
+          },
+          "padding": {
+            "left": 12,
+            "right": 12,
+            "top": 8,
+            "bottom": 8
+          },
+          "align_items": "center",
+          "justify_content": "space_between",
+          "background": [
+            0.11,
+            0.15,
+            0.22,
+            0.95
+          ],
+          "border_color": [
+            0.28,
+            0.42,
+            0.62,
+            1
+          ],
+          "border_width": 2
+        },
+        "children": [
+          {
+            "id": "title_text",
+            "role": "text",
+            "text": "GERA PHASE 11 ANIM + UI",
+            "style": {
+              "font_size": 14,
+              "text_color": [
+                0.95,
+                0.97,
+                1,
+                1
+              ]
+            }
+          },
+          {
+            "id": "status_badge",
+            "role": "badge",
+            "text": "DETERMINISTIC",
+            "style": {
+              "padding": {
+                "left": 8,
+                "right": 8,
+                "top": 4,
+                "bottom": 4
+              },
+              "background": [
+                0.14,
+                0.56,
+                0.38,
+                1
+              ],
+              "font_size": 12
+            }
+          }
+        ]
+      },
+      {
+        "id": "footer_panel",
+        "role": "panel",
+        "style": {
+          "direction": "row",
+          "width": {
+            "mode": "percent",
+            "value": 100
+          },
+          "height": {
+            "mode": "px",
+            "value": 64
+          },
+          "padding": {
+            "left": 12,
+            "right": 12,
+            "top": 10,
+            "bottom": 10
+          },
+          "gap": 14,
+          "align_items": "center",
+          "background": [
+            0.1,
+            0.13,
+            0.19,
+            0.95
+          ],
+          "border_color": [
+            0.25,
+            0.34,
+            0.48,
+            1
+          ],
+          "border_width": 2
+        },
+        "children": [
+          {
+            "id": "stamina_bar",
+            "role": "progress_bar",
+            "text": "STAMINA 85%",
+            "progress": 0.85,
+            "style": {
+              "width": {
+                "mode": "grow",
+                "value": 1
+              },
+              "height": {
+                "mode": "px",
+                "value": 26
+              },
+              "padding": {
+                "left": 8,
+                "right": 8,
+                "top": 4,
+                "bottom": 4
+              },
+              "background": [
+                0.14,
+                0.18,
+                0.24,
+                1
+              ],
+              "accent_color": [
+                0.2,
+                0.72,
+                0.54,
+                1
+              ],
+              "border_color": [
+                0.35,
+                0.86,
+                0.68,
+                1
+              ],
+              "border_width": 1
+            }
+          },
+          {
+            "id": "blend_btn",
+            "role": "button",
+            "text": "BLEND WALK+WAVE",
+            "interactive": true,
+            "style": {
+              "width": {
+                "mode": "px",
+                "value": 170
+              },
+              "height": {
+                "mode": "px",
+                "value": 34
+              },
+              "padding": {
+                "left": 10,
+                "right": 10,
+                "top": 8,
+                "bottom": 8
+              },
+              "align_items": "center",
+              "justify_content": "center",
+              "background": [
+                0.22,
+                0.48,
+                0.88,
+                1
+              ],
+              "border_color": [
+                0.55,
+                0.78,
+                1,
+                1
+              ],
+              "border_width": 2
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

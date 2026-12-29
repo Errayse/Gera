@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use gera_core::{GeraConfig, InputEvent, WorldSnapshot};
+use gera_net::{NetSimConfig, NetSimReport, NetworkProfile, run_net_simulation};
 use gera_inspect::{
     ContactKind, SpatialLintConfig, SpatialLintReport, classify_aabb_pair, lint_spatial,
     lint_spatial_with_physics, snapshot_matches_selector,
@@ -22,6 +23,14 @@ pub struct TestRunOptions {
     /// Number of randomized schedule seeds to test when `randomize_schedule` is true.
     pub schedule_seeds: usize,
     pub spatial_config: SpatialLintConfig,
+    /// When >= 1, also runs a 1-server + N-client deterministic multiplayer sync check via `gera-net`.
+    pub net_clients: usize,
+    /// Simulated one-way latency in ticks for multiplayer verification.
+    pub net_latency_ticks: u32,
+    /// Simulated packet loss percentage (0.0..100.0) for multiplayer verification.
+    pub net_loss_pct: f32,
+    /// Maximum extra ticks allowed for clients to converge to the server hash.
+    pub net_budget_ticks: u64,
 }
 
 impl Default for TestRunOptions {
@@ -30,6 +39,10 @@ impl Default for TestRunOptions {
             randomize_schedule: false,
             schedule_seeds: 3,
             spatial_config: SpatialLintConfig::default(),
+            net_clients: 0,
+            net_latency_ticks: 2,
+            net_loss_pct: 0.0,
+            net_budget_ticks: 30,
         }
     }
 }
@@ -63,6 +76,8 @@ pub struct TestReport {
     pub determinism_verified: bool,
     pub runs: Vec<SeedRunReport>,
     pub spatial_report: SpatialLintReport,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_report: Option<NetSimReport>,
 }
 
 /// Load a `.test.json` / `.test.ron` file, validate both test and referenced scene, and execute it.
@@ -168,8 +183,42 @@ pub fn run_test_spec(
         });
     }
 
+    let net_report = if options.net_clients >= 1 {
+        let net_inputs: Vec<InputEvent> = test
+            .inputs
+            .iter()
+            .map(|inp| InputEvent {
+                tick: u64::from(inp.tick),
+                action: inp.action.clone(),
+                pressed: inp.pressed,
+                axis: None,
+                client_id: inp.client_id,
+            })
+            .collect();
+        let net_cfg = NetSimConfig {
+            clients: options.net_clients,
+            ticks: u64::from(test.ticks),
+            budget_ticks: options.net_budget_ticks,
+            fixed_hz: test.fixed_hz,
+            seed: test.seed,
+            network: NetworkProfile {
+                latency_ticks: options.net_latency_ticks,
+                jitter_ticks: u32::from(options.net_latency_ticks > 0),
+                packet_loss_pct: options.net_loss_pct,
+                duplicate_pct: 0.0,
+                reorder_pct: 0.0,
+                seed: test.seed ^ 0x517c_c1b7_2722_0a95,
+            },
+            ..NetSimConfig::default()
+        };
+        Some(run_net_simulation(scene, &net_inputs, &net_cfg)?)
+    } else {
+        None
+    };
+
+    let net_passed = net_report.as_ref().is_none_or(|r| r.converged);
     let all_runs_passed = runs.iter().all(|r| r.passed);
-    let passed = all_runs_passed && determinism_verified;
+    let passed = all_runs_passed && determinism_verified && net_passed;
     let spatial_report = final_spatial_report.unwrap_or(SpatialLintReport {
         entity_count: 0,
         pair_count: 0,
@@ -188,6 +237,7 @@ pub fn run_test_spec(
         determinism_verified,
         runs,
         spatial_report,
+        net_report,
     })
 }
 
@@ -504,6 +554,215 @@ fn evaluate_assert(
                 },
             })
         }
+        TestAssertSpec::AnimPoseDeterministic { joints, tick } => {
+            let skel = if *joints == 16 {
+                gera_anim::procedural_humanoid()
+            } else {
+                gera_anim::procedural_chain((*joints).max(1))
+            };
+            let clip = gera_anim::procedural_chain_clip(&skel, "det_check", 0.0);
+            let p1 = gera_anim::sample_clip(&skel, &clip, *tick, 60);
+            let p2 = gera_anim::sample_clip(&skel, &clip, *tick, 60);
+            let h1 = gera_anim::pose_hash(&p1);
+            let h2 = gera_anim::pose_hash(&p2);
+            let pal1 = gera_anim::compute_skin_palette(&skel, &p1).map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let pal2 = gera_anim::compute_skin_palette(&skel, &p2).map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let ph1 = gera_anim::palette_hash(&pal1);
+            let ph2 = gera_anim::palette_hash(&pal2);
+            let passed = h1 == h2 && ph1 == ph2;
+            Ok(AssertOutcome {
+                index,
+                kind: "anim_pose_deterministic".to_owned(),
+                passed,
+                message: format!("joints={} tick={} pose_hash={h1} palette_hash={ph1}", skel.joint_count(), tick),
+            })
+        }
+        TestAssertSpec::UiSnapshotValid {
+            ui_path,
+            min_nodes,
+            expected_interactive,
+        } => {
+            let raw = std::fs::read_to_string(ui_path)
+                .map_err(|e| crate::TestError::Execution(format!("failed to read UI spec '{ui_path}': {e}")))?;
+            let ui_spec: gera_ui::UiTreeSpec = serde_json::from_str(&raw)
+                .map_err(|e| crate::TestError::Execution(format!("invalid UI spec '{ui_path}': {e}")))?;
+            let mut t1 = gera_ui::UiTree::from_spec(&ui_spec)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let mut t2 = gera_ui::UiTree::from_spec(&ui_spec)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let s1 = t1.snapshot();
+            let s2 = t2.snapshot();
+            let det = s1.layout_hash == s2.layout_hash;
+            let count_ok = s1.node_count >= *min_nodes;
+            let inter_ok = expected_interactive.is_none_or(|exp| s1.interactive_count == exp);
+            let passed = det && count_ok && inter_ok;
+            Ok(AssertOutcome {
+                index,
+                kind: "ui_snapshot_valid".to_owned(),
+                passed,
+                message: format!(
+                    "ui='{}' nodes={} interactive={} hash={} deterministic={}",
+                    ui_path, s1.node_count, s1.interactive_count, s1.layout_hash, det
+                ),
+            })
+        }
+        TestAssertSpec::NavPathDeterministic {
+            start,
+            goal,
+            smooth,
+            min_length,
+            max_length,
+        } => {
+            let tris = gera_nav::procedural_arena_triangles();
+            let cfg = gera_nav::AgentConfig::default();
+            let nav1 = gera_nav::NavMesh::build_from_triangles(&tris, &cfg)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let nav2 = gera_nav::NavMesh::build_from_triangles(&tris, &cfg)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let query = gera_nav::NavPathQuery {
+                start: *start,
+                goal: *goal,
+                smooth: *smooth,
+            };
+            let p1 = gera_nav::find_path(&nav1, &query);
+            let p2 = gera_nav::find_path(&nav2, &query);
+            let det = nav1.navmesh_hash == nav2.navmesh_hash && p1.path_hash == p2.path_hash;
+            let len_ok = min_length.is_none_or(|lo| p1.total_length >= lo)
+                && max_length.is_none_or(|hi| p1.total_length <= hi);
+            let passed = p1.found && det && len_ok;
+            Ok(AssertOutcome {
+                index,
+                kind: "nav_path_deterministic".to_owned(),
+                passed,
+                message: format!(
+                    "found={} waypoints={} length={:.3}m nav_hash={} path_hash={} deterministic={}",
+                    p1.found,
+                    p1.waypoints.len(),
+                    p1.total_length,
+                    p1.navmesh_hash,
+                    p1.path_hash,
+                    det
+                ),
+            })
+        }
+        TestAssertSpec::ScriptDeterministic { .. }
+        | TestAssertSpec::HotReloadDeterministic { .. }
+        | TestAssertSpec::VirtualGeometryBudget { .. } => {
+            let (kind, passed, message) =
+                crate::phase13::evaluate(spec).map_err(crate::TestError::Execution)?;
+            Ok(AssertOutcome {
+                index,
+                kind: kind.to_owned(),
+                passed,
+                message,
+            })
+        }
+        TestAssertSpec::ImageMatchesReference {
+            reference_png,
+            width,
+            height,
+            min_ssim,
+            min_psnr_db,
+            max_mae,
+            ddgi,
+        } => {
+            let ref_bytes = std::fs::read(reference_png).map_err(|e| {
+                crate::TestError::Execution(format!("failed to read reference PNG '{reference_png}': {e}"))
+            })?;
+            let (rw, rh, ref_rgba) = gera_render::decode_png_rgba(&ref_bytes)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            if rw != *width || rh != *height {
+                return Ok(AssertOutcome {
+                    index,
+                    kind: "image_matches_reference".to_owned(),
+                    passed: false,
+                    message: format!("reference dimensions {rw}x{rh} != expected {width}x{height}"),
+                });
+            }
+            let mut renderer = gera_render::GeraRenderer::new()
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let scene = default_visbuffer_reference_scene();
+            let opts = gera_render::VisBufferOptions {
+                render: gera_render::GeraRenderOptions {
+                    width: *width,
+                    height: *height,
+                    enable_shadows: true,
+                    enable_frustum_culling: true,
+                    enable_hiz: false,
+                    shadow_map_size: 256,
+                    csm_cascades: 3,
+                },
+                ddgi: gera_render::DdgiConfig {
+                    origin: [-4.5, 0.5, -4.5],
+                    spacing: [3.0, 1.8, 3.0],
+                    dims: [4, 3, 4],
+                    rays_per_probe: 48,
+                    hysteresis: 0.0,
+                    intensity: 0.9,
+                    max_ray_distance: 18.0,
+                    enabled: *ddgi,
+                },
+                mode: gera_render::VisBufferMode::PbrDdgi,
+            };
+            let frame = renderer
+                .render_scene_visbuffer(&scene, opts, &[])
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let tol = gera_render::ImageTolerances {
+                min_ssim: *min_ssim,
+                min_psnr_db: *min_psnr_db,
+                max_mae: *max_mae,
+            };
+            let metrics = gera_render::compare_rgba8(&ref_rgba, &frame.rgba, *width, *height, &tol)
+                .map_err(|e| crate::TestError::Execution(e.to_string()))?;
+            let psnr_str = match metrics.psnr_db {
+                None => "inf".to_owned(),
+                Some(v) => format!("{v:.2}dB"),
+            };
+            Ok(AssertOutcome {
+                index,
+                kind: "image_matches_reference".to_owned(),
+                passed: metrics.passed,
+                message: format!(
+                    "ref='{}' ssim={:.6} psnr={} mae={:.4} bit_identical={} ddgi_hash={}",
+                    reference_png, metrics.ssim, psnr_str, metrics.mae, metrics.bit_identical, frame.stats.ddgi_hash
+                ),
+            })
+        }
+    }
+}
+
+fn default_visbuffer_reference_scene() -> gera_render::RenderSceneInput {
+    use gera_math::{Mat4, Vec3};
+    use gera_render::{CameraSpec, PrimitiveMesh, RenderInstance, RenderLight, RenderMaterial, RenderSceneInput};
+    let materials = vec![
+        RenderMaterial { base_color: [0.78, 0.78, 0.76, 1.0], roughness: 0.85, metallic: 0.0, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.85, 0.18, 0.15, 1.0], roughness: 0.8, metallic: 0.0, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.18, 0.45, 0.88, 1.0], roughness: 0.35, metallic: 0.1, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.95, 0.78, 0.35, 1.0], roughness: 0.25, metallic: 0.85, ao: 1.0, ..Default::default() },
+    ];
+    let instances = vec![
+        RenderInstance { model: Mat4::from_scale(Vec3::new(14.0, 1.0, 14.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Plane, mesh_id: None, material_id: 0, entity_id: 1, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(-4.5, 2.0, 0.0)) * Mat4::from_scale(Vec3::new(0.4, 4.0, 8.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Cube, mesh_id: None, material_id: 1, entity_id: 2, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(2.0, 1.5, -1.0)) * Mat4::from_scale(Vec3::new(1.2, 3.0, 1.2)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Cylinder, mesh_id: None, material_id: 2, entity_id: 3, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(-0.8, 1.0, 1.0)) * Mat4::from_scale(Vec3::splat(1.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Sphere, mesh_id: None, material_id: 3, entity_id: 4, flags: 0 },
+    ];
+    let lights = vec![
+        RenderLight { pos_or_dir: [-0.45, -0.82, -0.35, 0.0], color: [1.0, 0.96, 0.90], intensity: 3.2 },
+        RenderLight { pos_or_dir: [-2.0, 3.5, 2.5, 1.0], color: [0.9, 0.95, 1.0], intensity: 14.0 },
+    ];
+    RenderSceneInput {
+        instances,
+        materials,
+        lights,
+        camera: CameraSpec {
+            position: Vec3::new(5.5, 4.5, 8.5),
+            target: Vec3::new(-0.5, 1.2, 0.0),
+            up: Vec3::Y,
+            fov_deg: 48.0,
+            near: 0.1,
+            far: 150.0,
+        },
+        clear_color: [0.12, 0.16, 0.24, 1.0],
     }
 }
 

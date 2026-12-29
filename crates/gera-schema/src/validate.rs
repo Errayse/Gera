@@ -918,6 +918,91 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                 }
             }
             TestAssertSpec::AudioNoClipping => {}
+            TestAssertSpec::AnimPoseDeterministic { joints, .. } => {
+                if *joints == 0 {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.joints"),
+                        "anim_pose_deterministic requires joints >= 1",
+                        Some("Use joints: 16 (procedural humanoid) or any positive integer."),
+                    );
+                }
+            }
+            TestAssertSpec::UiSnapshotValid { ui_path, .. } => {
+                if ui_path.trim().is_empty() {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.ui_path"),
+                        "ui_snapshot_valid requires a non-empty ui_path",
+                        Some(r#"Example: { "kind": "ui_snapshot_valid", "ui_path": "examples/anim_ui_demo/hud.ui.json", "min_nodes": 7 }"#),
+                    );
+                }
+            }
+            TestAssertSpec::NavPathDeterministic { start, goal, .. } => {
+                if !start.iter().all(|v| v.is_finite()) || !goal.iter().all(|v| v.is_finite()) {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.start"),
+                        "nav_path_deterministic requires finite start and goal coordinates",
+                        Some(r#"Example: { "kind": "nav_path_deterministic", "start": [-7.0, 0.0, 0.0], "goal": [7.0, 0.0, 0.0] }"#),
+                    );
+                }
+            }
+            TestAssertSpec::ImageMatchesReference { reference_png, width, height, .. } => {
+                if reference_png.trim().is_empty() || *width == 0 || *height == 0 {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.reference_png"),
+                        "image_matches_reference requires non-empty reference_png and positive width/height",
+                        Some(r#"Example: { "kind": "image_matches_reference", "reference_png": "examples/nav_gi_demo/reference_visbuffer_ddgi.png" }"#),
+                    );
+                }
+            }
+            TestAssertSpec::ScriptDeterministic {
+                ticks,
+                entity,
+                field,
+                expected,
+                ..
+            } => {
+                if *ticks == 0 || *ticks > 100_000 {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.ticks"),
+                        "script_deterministic ticks must be in 1..=100000",
+                        None,
+                    );
+                }
+                let specified = [entity.is_some(), field.is_some(), expected.is_some()];
+                if specified.iter().any(|&x| x) && !specified.iter().all(|&x| x) {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.field"),
+                        "script_deterministic requires entity, field and expected together",
+                        None,
+                    );
+                }
+            }
+            TestAssertSpec::HotReloadDeterministic { .. } => {}
+            TestAssertSpec::VirtualGeometryBudget {
+                error_threshold, ..
+            } => {
+                if !error_threshold.is_finite() || *error_threshold < 0.0 {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.error_threshold"),
+                        "virtual_geometry_budget error_threshold must be finite and >= 0",
+                        None,
+                    );
+                }
+            }
             TestAssertSpec::ComponentEquals {
                 selector,
                 component,

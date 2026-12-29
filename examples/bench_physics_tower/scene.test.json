@@ -1,0 +1,19 @@
+{
+  "schema_version": "0.1",
+  "name": "bench_physics_tower_collision_and_audio",
+  "scene": "scene.json",
+  "seed": 202,
+  "fixed_hz": 60,
+  "ticks": 24,
+  "inputs": [
+    { "tick": 0, "action": "launch", "pressed": true }
+  ],
+  "asserts": [
+    { "kind": "entity_count", "selector": "tag:tower", "expected": 3 },
+    { "kind": "contact", "a": "@block_base", "b": "@ground" },
+    { "kind": "contact", "a": "@block_mid", "b": "@block_base" },
+    { "kind": "contact", "a": "@block_top", "b": "@block_mid" },
+    { "kind": "audio_event_fired", "sfx": "impact_thud", "min_count": 1 },
+    { "kind": "audio_no_clipping" }
+  ]
+}

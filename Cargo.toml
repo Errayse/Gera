@@ -6,6 +6,11 @@ members = [
     "crates/gera-ecs",
     "crates/gera-physics",
     "crates/gera-stream",
+    "crates/gera-assets",
+    "crates/gera-anim",
+    "crates/gera-ui",
+    "crates/gera-nav",
+    "crates/gera-script",
     "crates/gera-sculta",
     "crates/gera-audio",
     "crates/gera-schema",
@@ -14,7 +19,9 @@ members = [
     "crates/gera-inspect",
     "crates/gera-render",
     "crates/gera-headless",
+    "crates/gera-net",
     "crates/gera-test",
+    "crates/gera-mcp",
     "crates/gera-cli",
 ]
 

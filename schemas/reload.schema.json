@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReloadScenario",
+  "description": "Полный сценарий симуляции с hot-reload.",
+  "type": "object",
+  "properties": {
+    "bindings": {
+      "$ref": "#/$defs/RuntimeBindings",
+      "default": {
+        "scene": "scene.json",
+        "scripts": [],
+        "ui": "hud.ui.json"
+      }
+    },
+    "events": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScheduledInput"
+      }
+    },
+    "initial": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ScenarioChange"
+      }
+    },
+    "policy": {
+      "$ref": "#/$defs/ReloadPolicy",
+      "default": "preserve"
+    },
+    "reloads": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScheduledReload"
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 0,
+      "minimum": 0
+    },
+    "ticks": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 20,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "initial"
+  ],
+  "$defs": {
+    "ReloadPolicy": {
+      "description": "Политика переноса состояния при hot-reload.",
+      "oneOf": [
+        {
+          "description": "Сохранить изменённые симуляцией значения; применить только изменённые автором поля.",
+          "type": "string",
+          "const": "preserve"
+        },
+        {
+          "description": "Сбросить симуляцию к новым данным ассетов (как при холодном старте).",
+          "type": "string",
+          "const": "reset"
+        }
+      ]
+    },
+    "RuntimeBindings": {
+      "type": "object",
+      "properties": {
+        "scene": {
+          "type": "string",
+          "default": "scene.json"
+        },
+        "scripts": {
+          "description": "Явный список скриптов; пустой список означает автоматическое обнаружение всех script-ассетов.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "ui": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "hud.ui.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScenarioChange": {
+      "description": "Начальный ассет или изменение.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "set, delete, reset или remove_overlay.",
+          "type": "string",
+          "default": "set"
+        },
+        "file": {
+          "description": "Путь к файлу относительно базового каталога сценария.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "json": {
+          "description": "Встроенное JSON-содержимое."
+        },
+        "kind": {
+          "description": "scene, ui, script, raw или gpk. Если не задано, определяется по имени.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "description": "Собрать .gpk-оверлей из встроенных ассетов: имя внутри архива -> JSON.",
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "ScheduledInput": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "value": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tick",
+        "event"
+      ]
+    },
+    "ScheduledReload": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScenarioChange"
+          }
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "order": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "tick": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tick",
+        "changes"
+      ]
+    }
+  }
+}

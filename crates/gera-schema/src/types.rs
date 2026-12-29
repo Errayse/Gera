@@ -764,6 +764,119 @@ pub enum TestAssertSpec {
     },
     /// No bus reported clipping during the run.
     AudioNoClipping,
+    /// Verify procedural skeletal animation sampling + blending + skinning palette is bitwise deterministic at `tick`.
+    AnimPoseDeterministic {
+        #[serde(default = "default_anim_joints")]
+        joints: usize,
+        #[serde(default)]
+        tick: u64,
+    },
+    /// Load a declarative UI JSON spec, run deterministic layout, and verify node count / interactivity / layout hash stability.
+    UiSnapshotValid {
+        ui_path: String,
+        #[serde(default = "default_min_count")]
+        min_nodes: usize,
+        #[serde(default)]
+        expected_interactive: Option<usize>,
+    },
+    /// Verify deterministic navmesh build + A* + funnel pathfinding yields bit-identical path_hash.
+    NavPathDeterministic {
+        start: [f32; 3],
+        goal: [f32; 3],
+        #[serde(default = "default_true_assert")]
+        smooth: bool,
+        #[serde(default)]
+        min_length: Option<f32>,
+        #[serde(default)]
+        max_length: Option<f32>,
+    },
+    /// Проверить детерминированность скрипта и, при необходимости, значение поля.
+    ScriptDeterministic {
+        #[serde(default)]
+        script: Option<String>,
+        #[serde(default)]
+        scene: Option<String>,
+        #[serde(default = "default_script_ticks")]
+        ticks: u64,
+        #[serde(default)]
+        expected_state_hash: Option<String>,
+        #[serde(default)]
+        entity: Option<String>,
+        #[serde(default)]
+        field: Option<String>,
+        #[serde(default)]
+        expected: Option<f64>,
+    },
+    /// Проверить детерминированность hot-reload и число применённых/отклонённых изменений.
+    HotReloadDeterministic {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        expected_applied: Option<usize>,
+        #[serde(default)]
+        expected_rejected: Option<usize>,
+        #[serde(default)]
+        expected_reload_hash: Option<String>,
+    },
+    /// Проверить бюджет треугольников и детерминированность разреза виртуальной геометрии.
+    VirtualGeometryBudget {
+        #[serde(default)]
+        scene: Option<String>,
+        #[serde(default = "default_vg_budget")]
+        triangle_budget: u32,
+        #[serde(default)]
+        error_threshold: f32,
+        #[serde(default)]
+        min_levels: u32,
+        /// Дополнительно дважды отрендерить кадр через Visibility Buffer.
+        #[serde(default)]
+        render: bool,
+    },
+    /// Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.
+    ImageMatchesReference {
+        reference_png: String,
+        #[serde(default = "default_ref_width")]
+        width: u32,
+        #[serde(default = "default_ref_height")]
+        height: u32,
+        #[serde(default = "default_min_ssim")]
+        min_ssim: f64,
+        #[serde(default = "default_min_psnr")]
+        min_psnr_db: f64,
+        #[serde(default = "default_max_mae")]
+        max_mae: f64,
+        #[serde(default = "default_true_assert")]
+        ddgi: bool,
+    },
+}
+
+fn default_script_ticks() -> u64 {
+    20
+}
+fn default_vg_budget() -> u32 {
+    10_000
+}
+fn default_true_assert() -> bool {
+    true
+}
+fn default_ref_width() -> u32 {
+    320
+}
+fn default_ref_height() -> u32 {
+    240
+}
+fn default_min_ssim() -> f64 {
+    0.99
+}
+fn default_min_psnr() -> f64 {
+    38.0
+}
+fn default_max_mae() -> f64 {
+    1.5
+}
+
+fn default_anim_joints() -> usize {
+    16
 }
 
 fn default_min_count() -> usize {

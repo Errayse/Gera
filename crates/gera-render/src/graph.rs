@@ -12,6 +12,9 @@ pub enum PassKind {
     Shadow,
     MainPbr,
     HiZ,
+    VisBuffer,
+    Ddgi,
+    VisResolve,
     Custom,
 }
 

@@ -1,0 +1,33 @@
+{
+  "schema_version": "0.1",
+  "name": "hotreload_script_vg_demo_test",
+  "scene": "scene.json",
+  "seed": 42,
+  "fixed_hz": 60,
+  "ticks": 10,
+  "asserts": [
+    {
+      "kind": "script_deterministic",
+      "script": "examples/hotreload_script_vg_demo/player.script.json",
+      "scene": "examples/hotreload_script_vg_demo/scene.json",
+      "ticks": 20,
+      "entity": "player",
+      "field": "position.x",
+      "expected": 10
+    },
+    {
+      "kind": "hot_reload_deterministic",
+      "scenario": "examples/hotreload_script_vg_demo/reload.json",
+      "expected_applied": 3,
+      "expected_rejected": 1
+    },
+    {
+      "kind": "virtual_geometry_budget",
+      "scene": "examples/hotreload_script_vg_demo/geometry.scene.json",
+      "triangle_budget": 3000,
+      "error_threshold": 0,
+      "min_levels": 3,
+      "render": true
+    }
+  ]
+}

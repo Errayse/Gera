@@ -1,0 +1,145 @@
+{
+  "schema_version": "0.1",
+  "name": "bench_coop_arena",
+  "description": "AI-agent benchmark #1: 2-player cooperative arena with deterministic XPBD physics contacts, procedural audio events, and client-predicted multiplayer sync (--net-clients 2).",
+  "gravity": [0, -9.81, 0],
+  "ambient_light": { "color": [0.92, 0.95, 1.0], "brightness": 320 },
+  "entities": [
+    {
+      "name": "arena_floor",
+      "tags": ["ground", "static"],
+      "transform": { "position": [0, -0.25, 0] },
+      "mesh": { "kind": "box", "size": [24, 0.5, 24] },
+      "material": { "base_color": [0.22, 0.25, 0.3, 1], "metallic": 0.05, "roughness": 0.85 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "beacon",
+      "tags": ["objective", "static"],
+      "place": { "on": "@arena_floor", "align": "center", "offset": [0, 0, -2.0] },
+      "mesh": { "kind": "cylinder", "radius": 0.45, "height": 1.2 },
+      "material": { "base_color": [0.95, 0.78, 0.2, 1], "metallic": 0.3, "roughness": 0.25 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "player_1",
+      "tags": ["actor", "player"],
+      "place": { "on": "@arena_floor", "align": "center", "offset": [-2.5, 0, 1.0] },
+      "mesh": { "kind": "box", "size": [0.8, 1.6, 0.8] },
+      "material": { "base_color": [0.2, 0.65, 0.95, 1], "metallic": 0.1, "roughness": 0.4 },
+      "collider": { "shape": "auto" },
+      "net": {
+        "sync": ["transform", "velocity", "state"],
+        "authority": "client_predicted",
+        "interpolation": "linear",
+        "tick_rate_hz": 60
+      },
+      "components": { "team": "alpha", "health": 100 }
+    },
+    {
+      "name": "player_2",
+      "tags": ["actor", "player"],
+      "place": { "on": "@arena_floor", "align": "center", "offset": [2.5, 0, 1.0] },
+      "mesh": { "kind": "box", "size": [0.8, 1.6, 0.8] },
+      "material": { "base_color": [0.95, 0.35, 0.3, 1], "metallic": 0.1, "roughness": 0.4 },
+      "collider": { "shape": "auto" },
+      "net": {
+        "sync": ["transform", "velocity", "state"],
+        "authority": "client_predicted",
+        "interpolation": "linear",
+        "tick_rate_hz": 60
+      },
+      "components": { "team": "alpha", "health": 100 }
+    }
+  ],
+  "lights": [
+    {
+      "name": "sun",
+      "kind": "directional",
+      "color": [1, 0.97, 0.92],
+      "intensity": 3.2,
+      "direction": [-0.4, -1.0, -0.35],
+      "shadows": true
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main_cam",
+      "position": [0, 7.5, 11.5],
+      "look_at": "@beacon",
+      "fov_deg": 55,
+      "active": true
+    }
+  ],
+  "mechanics": [
+    {
+      "name": "p1_advance",
+      "trigger": { "kind": "on_input", "action": "p1_advance", "selector": "@player_1" },
+      "actions": [{ "kind": "move", "target": "@player_1", "velocity": [1.5, 0, -3.0] }]
+    },
+    {
+      "name": "p2_advance",
+      "trigger": { "kind": "on_input", "action": "p2_advance", "selector": "@player_2" },
+      "actions": [{ "kind": "move", "target": "@player_2", "velocity": [-1.5, 0, -3.0] }]
+    },
+    {
+      "name": "beacon_hum",
+      "trigger": { "kind": "on_tick" },
+      "actions": [{ "kind": "play_sfx", "sfx": "beacon_chime", "at": "@beacon", "once": true }]
+    },
+    {
+      "name": "p1_reach_beacon",
+      "trigger": { "kind": "on_near", "a": "@player_1", "b": "@beacon", "radius": 2.5 },
+      "actions": [
+        { "kind": "play_sfx", "sfx": "capture_ping", "at": "@beacon", "once": true },
+        { "kind": "emit_event", "name": "beacon_reached_p1" }
+      ]
+    }
+  ],
+  "audio": {
+    "sample_rate": 48000,
+    "master_gain": 0.9,
+    "master_limiter": true,
+    "listener": "main_cam",
+    "buses": [
+      { "name": "sfx", "gain": 1.0 }
+    ],
+    "sfx": [
+      {
+        "name": "beacon_chime",
+        "bus": "sfx",
+        "gain": 0.5,
+        "spatial": true,
+        "rolloff": "inverse",
+        "min_distance": 2.0,
+        "max_distance": 40.0,
+        "layers": [
+          {
+            "generator": "sine",
+            "frequency": 523.25,
+            "duration": 0.4,
+            "adsr": { "attack": 0.005, "decay": 0.15, "sustain": 0.4, "release": 0.2 }
+          }
+        ]
+      },
+      {
+        "name": "capture_ping",
+        "bus": "sfx",
+        "gain": 0.75,
+        "spatial": true,
+        "rolloff": "inverse",
+        "min_distance": 2.0,
+        "max_distance": 40.0,
+        "layers": [
+          {
+            "generator": "sine",
+            "frequency": 880.0,
+            "duration": 0.25,
+            "pitch_sweep": { "to": 1174.66, "time": 0.15 },
+            "adsr": { "attack": 0.002, "decay": 0.08, "sustain": 0.5, "release": 0.12 }
+          }
+        ]
+      }
+    ]
+  }
+}

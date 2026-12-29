@@ -1,0 +1,44 @@
+{
+  "schema_version": "0.1",
+  "name": "nav_gi_demo",
+  "gravity": [0.0, -9.81, 0.0],
+  "entities": [
+    {
+      "name": "floor",
+      "tags": ["ground"],
+      "transform": { "position": [0.0, 0.0, 0.0] },
+      "mesh": { "kind": "plane", "size": [14.0, 14.0] },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "red_wall",
+      "tags": ["obstacle"],
+      "transform": { "position": [-4.5, 2.0, 0.0] },
+      "mesh": { "kind": "box", "size": [0.4, 4.0, 8.0] },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "blue_pillar",
+      "tags": ["obstacle"],
+      "transform": { "position": [2.0, 1.5, -1.0] },
+      "mesh": { "kind": "cylinder", "radius": 0.6, "height": 3.0 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "gold_sphere",
+      "tags": ["actor"],
+      "transform": { "position": [-0.8, 1.0, 1.0] },
+      "mesh": { "kind": "sphere", "radius": 0.5 },
+      "collider": { "shape": "auto" }
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main",
+      "position": [5.5, 4.5, 8.5],
+      "look_at": [-0.5, 1.2, 0.0],
+      "fov_deg": 48.0,
+      "active": true
+    }
+  ]
+}

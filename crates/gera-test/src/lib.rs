@@ -1,5 +1,7 @@
 pub mod golden;
+pub mod phase13;
 pub mod runner;
+pub mod virtual_scene;
 
 use thiserror::Error;
 
@@ -17,6 +19,8 @@ pub enum TestError {
     Schema(#[from] gera_schema::LoadError),
     #[error("scene runtime error: {0}")]
     Scene(#[from] gera_scene::SceneError),
+    #[error("multiplayer network error: {0}")]
+    Net(#[from] gera_net::NetError),
     #[error("invalid selector: {0}")]
     Selector(#[from] gera_schema::SelectorError),
     #[error("validation failed for {kind}: {details}")]
@@ -32,6 +36,8 @@ pub enum TestError {
     InvalidRgbaLength { expected: usize, actual: usize },
     #[error("PNG error: {0}")]
     Png(String),
+    #[error("assertion execution error: {0}")]
+    Execution(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }

@@ -1,0 +1,119 @@
+{
+  "schema_version": "0.1",
+  "name": "bench_physics_tower",
+  "description": "AI-agent benchmark #2: stacked physics tower with dropping striker block, XPBD contacts, impact SFX, headless PBR+CSM render, and fused MCP gera_step_observe_render workflow.",
+  "gravity": [0, -9.81, 0],
+  "ambient_light": { "color": [0.95, 0.96, 1.0], "brightness": 340 },
+  "entities": [
+    {
+      "name": "ground",
+      "tags": ["ground", "static"],
+      "transform": { "position": [0, -0.25, 0] },
+      "mesh": { "kind": "box", "size": [18, 0.5, 18] },
+      "material": { "base_color": [0.26, 0.28, 0.24, 1], "metallic": 0.0, "roughness": 0.9 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "block_base",
+      "tags": ["tower", "block"],
+      "place": { "on": "@ground", "align": "center", "offset": [0, 0, 0] },
+      "mesh": { "kind": "box", "size": [1.4, 0.8, 1.4] },
+      "material": { "base_color": [0.72, 0.45, 0.24, 1], "metallic": 0.05, "roughness": 0.7 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "block_mid",
+      "tags": ["tower", "block"],
+      "place": { "on": "@block_base", "align": "center", "offset": [0, 0, 0] },
+      "mesh": { "kind": "box", "size": [1.1, 0.8, 1.1] },
+      "material": { "base_color": [0.82, 0.55, 0.28, 1], "metallic": 0.05, "roughness": 0.65 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "block_top",
+      "tags": ["tower", "block"],
+      "place": { "on": "@block_mid", "align": "center", "offset": [0, 0, 0] },
+      "mesh": { "kind": "box", "size": [0.8, 0.8, 0.8] },
+      "material": { "base_color": [0.9, 0.68, 0.32, 1], "metallic": 0.1, "roughness": 0.5 },
+      "collider": { "shape": "auto" }
+    },
+    {
+      "name": "striker",
+      "tags": ["dynamic", "striker"],
+      "transform": { "position": [-2.2, 1.6, 0] },
+      "mesh": { "kind": "sphere", "radius": 0.45 },
+      "material": { "base_color": [0.22, 0.48, 0.88, 1], "metallic": 0.6, "roughness": 0.25 },
+      "collider": { "shape": "auto" }
+    }
+  ],
+  "lights": [
+    {
+      "name": "sun",
+      "kind": "directional",
+      "color": [1.0, 0.96, 0.88],
+      "intensity": 3.5,
+      "direction": [-0.5, -1.0, -0.4],
+      "shadows": true
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main_cam",
+      "position": [0, 3.8, 8.2],
+      "look_at": "@block_mid",
+      "fov_deg": 50,
+      "active": true
+    }
+  ],
+  "mechanics": [
+    {
+      "name": "launch_striker",
+      "trigger": { "kind": "on_input", "action": "launch", "selector": "@striker" },
+      "actions": [{ "kind": "move", "target": "@striker", "velocity": [4.5, 0.0, 0.0] }]
+    },
+    {
+      "name": "tower_impact_sfx",
+      "trigger": { "kind": "on_near", "a": "@striker", "b": "@block_mid", "radius": 1.6 },
+      "actions": [
+        { "kind": "play_sfx", "sfx": "impact_thud", "at": "@block_mid", "once": true },
+        { "kind": "emit_event", "name": "tower_hit" }
+      ]
+    }
+  ],
+  "audio": {
+    "sample_rate": 48000,
+    "master_gain": 0.9,
+    "master_limiter": true,
+    "listener": "main_cam",
+    "buses": [
+      { "name": "sfx", "gain": 1.0 }
+    ],
+    "sfx": [
+      {
+        "name": "impact_thud",
+        "bus": "sfx",
+        "gain": 0.85,
+        "spatial": true,
+        "rolloff": "inverse",
+        "min_distance": 1.5,
+        "max_distance": 40.0,
+        "layers": [
+          {
+            "generator": "sine",
+            "frequency": 130.0,
+            "duration": 0.2,
+            "pitch_sweep": { "to": 42.0, "time": 0.16 },
+            "adsr": { "attack": 0.001, "decay": 0.08, "sustain": 0.3, "release": 0.1 }
+          },
+          {
+            "generator": "white_noise",
+            "gain": 0.45,
+            "duration": 0.09,
+            "adsr": { "attack": 0.001, "decay": 0.03, "sustain": 0.2, "release": 0.05 },
+            "filter": { "kind": "band_pass", "cutoff_hz": 850.0, "q": 1.1 }
+          }
+        ]
+      }
+    ]
+  }
+}

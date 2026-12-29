@@ -1,0 +1,24 @@
+{
+  "schema_version": "0.1",
+  "name": "bench_coop_arena_multiplayer_and_audio",
+  "scene": "scene.json",
+  "seed": 101,
+  "fixed_hz": 60,
+  "ticks": 36,
+  "inputs": [
+    { "tick": 0, "action": "p1_advance", "pressed": true, "client_id": 0 },
+    { "tick": 0, "action": "p2_advance", "pressed": true, "client_id": 1 }
+  ],
+  "asserts": [
+    { "kind": "entity_count", "selector": "tag:player", "expected": 2 },
+    { "kind": "contact", "a": "@player_1", "b": "@arena_floor" },
+    { "kind": "contact", "a": "@player_2", "b": "@arena_floor" },
+    { "kind": "no_interpenetration", "selector": "tag:player" },
+    { "kind": "no_floating", "selector": "tag:player", "max_gap": 0.05 },
+    { "kind": "position_near", "selector": "@player_1", "expected": [-1.6, 0.8, -0.8], "tolerance": 0.25 },
+    { "kind": "position_near", "selector": "@player_2", "expected": [1.6, 0.8, -0.8], "tolerance": 0.25 },
+    { "kind": "audio_event_fired", "sfx": "beacon_chime", "min_count": 1 },
+    { "kind": "audio_event_fired", "sfx": "capture_ping", "min_count": 1 },
+    { "kind": "audio_no_clipping" }
+  ]
+}

@@ -1,0 +1,22 @@
+[package]
+name = "gera-anim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic SoA skeletal animation for Gera: Smallest-Three quaternion quantization, fixed-tick sampling, linear & additive blending, CPU LBS/DQS & WGSL GPU compute skinning, .gpk POD baking, and glTF 2.0 GLB import"
+
+[dependencies]
+bytemuck.workspace = true
+gera-assets = { path = "../gera-assets" }
+gera-math = { path = "../gera-math" }
+pollster.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+
+[lints]
+workspace = true

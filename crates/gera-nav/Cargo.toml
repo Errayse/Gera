@@ -1,0 +1,21 @@
+[package]
+name = "gera-nav"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic heightfield navmesh/navgrid, A* + funnel string-pulling, and ORCA local avoidance for Gera"
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+gera-assets = { path = "../gera-assets" }
+gera-math = { path = "../gera-math" }
+gera-render = { path = "../gera-render" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -1,7 +1,10 @@
 mod bench;
+mod bench13;
+mod phase13;
 mod spec_docs;
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -151,6 +154,20 @@ enum Command {
         /// Fixed simulation rate in Hz
         #[arg(long, default_value_t = 60)]
         hz: u16,
+        /// Use R32Uint Visibility Buffer pipeline instead of classic forward PBR
+        #[arg(long)]
+        visbuffer: bool,
+        /// Enable DDGI octahedral irradiance probes (used with --visbuffer)
+        #[arg(long)]
+        ddgi: bool,
+        /// Visibility Buffer debug/shading mode: pbr_ddgi, meshlet_id, triangle_id, ddgi_only
+        #[arg(long, default_value = "pbr_ddgi")]
+        vis_mode: String,
+        /// Optional reference PNG path to compare against with pure-Rust SSIM/PSNR
+        #[arg(long)]
+        reference: Option<PathBuf>,
+        #[command(flatten)]
+        virtual_args: phase13::VirtualArgs,
     },
     /// Run a declarative .test.json / .test.ron deterministic integration test
     Test {
@@ -162,10 +179,116 @@ enum Command {
         /// Number of randomized schedule seeds to run when --randomize-schedule is set
         #[arg(long, default_value_t = 3)]
         schedule_seeds: usize,
+        /// When >= 1, also run a 1-server + N-client deterministic multiplayer sync check via gera-net
+        #[arg(long, default_value_t = 0)]
+        net_clients: usize,
+        /// Simulated one-way latency in ticks for --net-clients
+        #[arg(long, default_value_t = 2)]
+        net_latency_ticks: u32,
+        /// Simulated packet loss percentage (0.0..100.0) for --net-clients
+        #[arg(long, default_value_t = 0.0)]
+        net_loss_pct: f32,
+        /// Maximum extra ticks allowed for clients to converge to the server hash
+        #[arg(long, default_value_t = 30)]
+        net_budget_ticks: u64,
         /// Emit structured JSON test report
         #[arg(long)]
         json: bool,
     },
+    /// Compile a scene (.json/.ron) into a zero-copy GPU-ready .gpk v1 asset pack, or inspect a .gpk
+    Pack {
+        /// Scene file (.json/.ron) to compile, or .gpk file when --inspect is set
+        path: PathBuf,
+        /// Output .gpk path (default: input path with .gpk extension)
+        #[arg(long, short)]
+        out: Option<PathBuf>,
+        /// Load and verify a .gpk, printing its JSON manifest and load metrics
+        #[arg(long)]
+        inspect: bool,
+    },
+    /// Sample, blend, inspect, or bake (.gpk) deterministic SoA skeletal animations
+    Anim {
+        /// Inspect skeleton pose & skinning palette as JSON
+        #[arg(long)]
+        inspect: bool,
+        /// Number of joints (16 = procedural humanoid, other = procedural chain)
+        #[arg(long, default_value_t = 16)]
+        joints: usize,
+        /// Fixed simulation tick to sample
+        #[arg(long, default_value_t = 0)]
+        tick: u64,
+        /// Fixed simulation rate in Hz
+        #[arg(long, default_value_t = 60)]
+        hz: u16,
+        /// Blend weight in [0.0, 1.0] against secondary clip
+        #[arg(long, default_value_t = 0.0)]
+        blend_weight: f32,
+        /// Use additive blending instead of linear blending
+        #[arg(long)]
+        additive: bool,
+        /// Optional output .gpk path to bake skeleton + clips as POD sections
+        #[arg(long)]
+        gpk_out: Option<PathBuf>,
+        /// Output Draft 2020-12 JSON Schemas for SkeletonSpec and AnimClipSpec
+        #[arg(long)]
+        schema: bool,
+    },
+    /// Parse, lay out, inspect (JSON snapshot), or rasterize (PNG) a declarative AI-native UI tree
+    Ui {
+        /// Optional path to a declarative UI JSON file (uses built-in demo HUD if omitted)
+        path: Option<PathBuf>,
+        /// Emit AccessKit-inspired UiSnapshot JSON
+        #[arg(long)]
+        snapshot: bool,
+        /// Optional PNG output path for deterministic headless UI rasterization
+        #[arg(long)]
+        png: Option<PathBuf>,
+        /// Optional viewport width override
+        #[arg(long)]
+        width: Option<f32>,
+        /// Optional viewport height override
+        #[arg(long)]
+        height: Option<f32>,
+        /// Output Draft 2020-12 JSON Schema for UiTreeSpec
+        #[arg(long)]
+        schema: bool,
+    },
+    /// Build deterministic navmesh, run A* + funnel pathfinding, ORCA crowd avoidance, or export JSON Schema
+    Nav {
+        /// Optional .gpk archive to extract triangle geometry from (uses built-in arena if omitted)
+        #[arg(long)]
+        gpk: Option<PathBuf>,
+        /// Optional output .gpk path to bake NavMesh (AssetKind::NavMesh) into
+        #[arg(long)]
+        gpk_out: Option<PathBuf>,
+        /// Execute a deterministic A* + funnel path query
+        #[arg(long)]
+        path: bool,
+        /// Start world coordinate as x,y,z
+        #[arg(long, default_value = "-7,0,0", allow_hyphen_values = true)]
+        start: String,
+        /// Goal world coordinate as x,y,z
+        #[arg(long, default_value = "7,0,0", allow_hyphen_values = true)]
+        goal: String,
+        /// Disable funnel/string-pulling smoothing
+        #[arg(long)]
+        no_smooth: bool,
+        /// Optional number of ORCA local-avoidance crowd agents to simulate
+        #[arg(long, default_value_t = 0)]
+        crowd_agents: usize,
+        /// Number of fixed ticks to run ORCA crowd simulation
+        #[arg(long, default_value_t = 120)]
+        crowd_ticks: usize,
+        /// Output Draft 2020-12 JSON Schemas for NavPathQuery and AgentConfig
+        #[arg(long)]
+        schema: bool,
+    },
+    /// Скомпилировать и выполнить детерминированный скрипт (JSON -> байткод Q32.32)
+    Script(phase13::ScriptArgs),
+    /// Запустить детерминированный hot-reload сцен, UI, скриптов и .gpk-оверлеев
+    Reload(phase13::ReloadArgs),
+    /// Run the AI-native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
+    Mcp,
     /// Export Draft 2020-12 JSON Schemas (project, scene, test) to a directory
     SchemaExport {
         #[arg(long, default_value = "schemas")]
@@ -179,6 +302,33 @@ enum Command {
         /// Number of simulation ticks to average
         #[arg(long, default_value_t = 100)]
         ticks: usize,
+        /// Run only the multiplayer delta-snapshot and rollback network benchmark
+        #[arg(long)]
+        net: bool,
+        /// Run only the zero-copy .gpk asset pipeline benchmark (section assets_gpk)
+        #[arg(long)]
+        assets: bool,
+        /// Run only the skeletal animation benchmark (section anim)
+        #[arg(long)]
+        anim: bool,
+        /// Run only the AI-native UI layout/rasterize benchmark (section ui)
+        #[arg(long)]
+        ui: bool,
+        /// Run only the deterministic navigation + ORCA avoidance benchmark (section nav)
+        #[arg(long)]
+        nav: bool,
+        /// Run only the Visibility Buffer + DDGI headless frame benchmark (section visbuffer)
+        #[arg(long)]
+        visbuffer: bool,
+        /// Только бенчмарк детерминированного скриптинга (section script)
+        #[arg(long)]
+        script: bool,
+        /// Только бенчмарк hot-reload (section hot_reload)
+        #[arg(long)]
+        hot_reload: bool,
+        /// Только бенчмарк виртуальной геометрии (section virtual_geometry)
+        #[arg(long)]
+        virtual_geometry: bool,
     },
 }
 
@@ -255,27 +405,141 @@ fn main() -> ExitCode {
             manifest,
             seed,
             hz,
-        } => run_render(
-            &scene,
-            camera,
-            view,
-            focus,
-            width,
-            height,
-            ticks,
-            &out,
-            manifest.as_deref(),
-            seed,
-            hz,
-        ),
+            visbuffer,
+            ddgi,
+            vis_mode,
+            reference,
+            virtual_args,
+        } => {
+            if virtual_args.virtual_geometry {
+                phase13::run_virtual_render(
+                    phase13::RenderParams {
+                        scene: &scene,
+                        camera: camera.as_deref(),
+                        width,
+                        height,
+                        ticks,
+                        seed,
+                        hz,
+                        out: &out,
+                        manifest: manifest.as_deref(),
+                        ddgi,
+                        vis_mode: &vis_mode,
+                        reference: reference.as_deref(),
+                    },
+                    &virtual_args,
+                )
+            } else if visbuffer {
+                run_render_visbuffer(
+                    width,
+                    height,
+                    ddgi,
+                    &vis_mode,
+                    &out,
+                    reference.as_deref(),
+                )
+            } else {
+                run_render(
+                    &scene,
+                    camera,
+                    view,
+                    focus,
+                    width,
+                    height,
+                    ticks,
+                    &out,
+                    manifest.as_deref(),
+                    seed,
+                    hz,
+                )
+            }
+        },
         Command::Test {
             test_file,
             randomize_schedule,
             schedule_seeds,
+            net_clients,
+            net_latency_ticks,
+            net_loss_pct,
+            net_budget_ticks,
             json,
-        } => run_test_cmd(&test_file, randomize_schedule, schedule_seeds, json),
+        } => run_test_cmd(
+            &test_file,
+            randomize_schedule,
+            schedule_seeds,
+            net_clients,
+            net_latency_ticks,
+            net_loss_pct,
+            net_budget_ticks,
+            json,
+        ),
+        Command::Pack { path, out, inspect } => run_pack_cmd(&path, out.as_deref(), inspect),
+        Command::Anim {
+            inspect: _,
+            joints,
+            tick,
+            hz,
+            blend_weight,
+            additive,
+            gpk_out,
+            schema,
+        } => run_anim_cmd(joints, tick, hz, blend_weight, additive, gpk_out.as_deref(), schema),
+        Command::Ui {
+            path,
+            snapshot,
+            png,
+            width,
+            height,
+            schema,
+        } => run_ui_cmd(path.as_deref(), snapshot, png.as_deref(), width, height, schema),
+        Command::Mcp => run_mcp_cmd(),
+        Command::Script(a) => phase13::run_script(a),
+        Command::Reload(a) => phase13::run_reload(a),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
-        Command::Bench { entities, ticks } => run_bench_cmd(entities, ticks),
+        Command::Nav {
+            gpk,
+            gpk_out,
+            path,
+            start,
+            goal,
+            no_smooth,
+            crowd_agents,
+            crowd_ticks,
+            schema,
+        } => run_nav_cmd(
+            gpk.as_deref(),
+            gpk_out.as_deref(),
+            path,
+            &start,
+            &goal,
+            !no_smooth,
+            crowd_agents,
+            crowd_ticks,
+            schema,
+        ),
+        Command::Bench {
+            entities,
+            ticks,
+            net,
+            assets,
+            anim,
+            ui,
+            nav,
+            visbuffer,
+            script,
+            hot_reload,
+            virtual_geometry,
+        } => {
+            if script {
+                run_bench13(crate::bench13::run_script_bench())
+            } else if hot_reload {
+                run_bench13(crate::bench13::run_reload_bench())
+            } else if virtual_geometry {
+                run_bench13(crate::bench13::run_virtual_geometry_bench())
+            } else {
+                run_bench_cmd(entities, ticks, net, assets, anim, ui, nav, visbuffer)
+            }
+        },
     }
 }
 
@@ -713,15 +977,24 @@ fn run_render(
     ExitCode::SUCCESS
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_test_cmd(
     path: &Path,
     randomize_schedule: bool,
     schedule_seeds: usize,
+    net_clients: usize,
+    net_latency_ticks: u32,
+    net_loss_pct: f32,
+    net_budget_ticks: u64,
     json: bool,
 ) -> ExitCode {
     let options = TestRunOptions {
         randomize_schedule,
         schedule_seeds,
+        net_clients,
+        net_latency_ticks,
+        net_loss_pct,
+        net_budget_ticks,
         ..Default::default()
     };
 
@@ -748,6 +1021,19 @@ fn run_test_cmd(
                         println!("  [{mark}] #{}: {} — {}", a.index, a.kind, a.message);
                     }
                 }
+                if let Some(net) = &report.net_report {
+                    let net_mark = if net.converged { "ok" } else { "FAIL" };
+                    println!(
+                        "  [{net_mark}] net_sync: clients={}, converged={}, ticks_to_converge={:?}, rollbacks={}, compression={:.2}x, bytes={}, server_hash={}",
+                        net.clients,
+                        net.converged,
+                        net.ticks_to_converge,
+                        net.rollback_count,
+                        net.delta_compression_ratio,
+                        net.bytes_sent,
+                        net.server_hash
+                    );
+                }
             }
             if report.passed {
                 ExitCode::SUCCESS
@@ -760,6 +1046,66 @@ fn run_test_cmd(
             ExitCode::from(2)
         }
     }
+}
+
+/// Compile a scene into .gpk or inspect an existing .gpk pack.
+fn run_pack_cmd(path: &Path, out: Option<&Path>, inspect: bool) -> ExitCode {
+    use std::time::Instant;
+    if inspect {
+        let t0 = Instant::now();
+        let archive = match gera_assets::GpkArchive::from_file(path) {
+            Ok(a) => a,
+            Err(err) => {
+                eprintln!("failed to load .gpk {}: {err}", path.display());
+                return ExitCode::from(2);
+            }
+        };
+        let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let report = archive.inspect_report();
+        return print_json(&serde_json::json!({
+            "input": path.display().to_string(),
+            "load_ms": load_ms,
+            "integrity_ok": report.integrity_ok,
+            "entries": report.entries,
+            "bytes": report.bytes,
+            "sha256": report.sha256,
+            "aligned_64": report.aligned_64,
+            "manifest": report.manifest,
+        }));
+    }
+    let t0 = Instant::now();
+    let bytes = match gera_assets::compile_scene_file_to_gpk(path) {
+        Ok(b) => b,
+        Err(err) => {
+            eprintln!("failed to compile {}: {err}", path.display());
+            return ExitCode::from(2);
+        }
+    };
+    let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let out_path = out
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| path.with_extension("gpk"));
+    if let Err(err) = fs::write(&out_path, &bytes) {
+        eprintln!("failed to write {}: {err}", out_path.display());
+        return ExitCode::from(2);
+    }
+    let archive = match gera_assets::GpkArchive::from_bytes(&bytes) {
+        Ok(a) => a,
+        Err(err) => {
+            eprintln!("internal .gpk validation failed: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    let m = archive.manifest();
+    print_json(&serde_json::json!({
+        "output": out_path.display().to_string(),
+        "bytes": bytes.len(),
+        "sha256": archive.content_sha256_hex(),
+        "asset_count": m.asset_count,
+        "mesh_count": m.mesh_count,
+        "total_meshlets": m.total_meshlets,
+        "compile_ms": compile_ms,
+    }))
 }
 
 fn print_json<T: serde::Serialize>(val: &T) -> ExitCode {
@@ -824,14 +1170,16 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
     }
 
     let entries = [
-        ("project.schema.json", project_json_schema()),
-        ("scene.schema.json", scene_json_schema()),
-        ("test.schema.json", test_json_schema()),
+        ("project.schema.json", serde_json::to_string_pretty(&project_json_schema())),
+        ("scene.schema.json", serde_json::to_string_pretty(&scene_json_schema())),
+        ("test.schema.json", serde_json::to_string_pretty(&test_json_schema())),
+        ("script.schema.json", serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::script())),
+        ("reload.schema.json", serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::reload())),
     ];
 
     for (filename, schema) in entries {
         let dest = out_dir.join(filename);
-        match serde_json::to_string_pretty(&schema) {
+        match schema {
             Ok(text) => {
                 if let Err(err) = fs::write(&dest, format!("{text}\n")) {
                     eprintln!("failed to write {}: {err}", dest.display());
@@ -845,11 +1193,62 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         }
     }
 
-    println!("Exported 3 JSON schemas to {}", out_dir.display());
+    println!("Exported 5 JSON schemas to {}", out_dir.display());
     ExitCode::SUCCESS
 }
 
-fn run_bench_cmd(entities: usize, ticks: usize) -> ExitCode {
+fn run_bench13(report: serde_json::Value) -> ExitCode {
+    let failed = report.get("error").is_some();
+    let code = print_json(&report);
+    if failed {
+        ExitCode::from(1)
+    } else {
+        code
+    }
+}
+
+fn run_mcp_cmd() -> ExitCode {
+    let mut server = gera_mcp::McpServer::new();
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    if let Err(err) = server.run_stdio(stdin.lock(), stdout.lock()) {
+        eprintln!("gera mcp stdio error: {err}");
+        return ExitCode::from(2);
+    }
+    ExitCode::SUCCESS
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_bench_cmd(
+    entities: usize,
+    ticks: usize,
+    net_only: bool,
+    assets_only: bool,
+    anim_only: bool,
+    ui_only: bool,
+    nav_only: bool,
+    visbuffer_only: bool,
+) -> ExitCode {
+    if nav_only {
+        return print_json(&bench::run_nav_bench());
+    }
+    if visbuffer_only {
+        return print_json(&bench::run_visbuffer_bench());
+    }
+    if anim_only {
+        return print_json(&bench::run_anim_bench());
+    }
+    if ui_only {
+        return print_json(&bench::run_ui_bench());
+    }
+    if assets_only {
+        let report = bench::run_assets_bench();
+        return print_json(&serde_json::json!({ "assets_gpk": report }));
+    }
+    if net_only {
+        let report = bench::run_net_bench();
+        return print_json(&report);
+    }
     let report = bench::run_benchmark(entities, ticks);
     match serde_json::to_string_pretty(&report) {
         Ok(json) => {
@@ -861,4 +1260,401 @@ fn run_bench_cmd(entities: usize, ticks: usize) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_anim_cmd(
+    joints: usize,
+    tick: u64,
+    hz: u16,
+    blend_weight: f32,
+    additive: bool,
+    gpk_out: Option<&Path>,
+    schema: bool,
+) -> ExitCode {
+    if schema {
+        return print_json(&serde_json::json!({
+            "skeleton_schema": gera_anim::skeleton_json_schema(),
+            "clip_schema": gera_anim::clip_json_schema(),
+        }));
+    }
+    let skel = if joints == 16 {
+        gera_anim::procedural_humanoid()
+    } else {
+        gera_anim::procedural_chain(joints.max(1))
+    };
+    let primary = if joints == 16 {
+        gera_anim::procedural_walk_clip(&skel)
+    } else {
+        gera_anim::procedural_chain_clip(&skel, "primary", 0.0)
+    };
+    let secondary = if blend_weight > 0.0 || gpk_out.is_some() {
+        Some(if joints == 16 {
+            gera_anim::procedural_wave_clip(&skel)
+        } else {
+            gera_anim::procedural_chain_clip(&skel, "secondary", 1.57)
+        })
+    } else {
+        None
+    };
+
+    if let Some(out_path) = gpk_out {
+        let mut clips: Vec<&gera_anim::AnimClip> = vec![&primary];
+        if let Some(ref s) = secondary {
+            clips.push(s);
+        }
+        match gera_anim::pack_anim_gpk(&skel, &clips) {
+            Ok(bytes) => {
+                if let Err(err) = fs::write(out_path, &bytes) {
+                    eprintln!("failed to write {}: {err}", out_path.display());
+                    return ExitCode::from(2);
+                }
+            }
+            Err(err) => {
+                eprintln!("failed to pack animation .gpk: {err}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let blend_ref = if blend_weight > 0.0 {
+        secondary.as_ref()
+    } else {
+        None
+    };
+    match gera_anim::inspect_animation(&skel, &primary, blend_ref, blend_weight, additive, tick, hz.max(1)) {
+        Ok(insp) => print_json(&insp),
+        Err(err) => {
+            eprintln!("animation inspect failed: {err}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run_ui_cmd(
+    path: Option<&Path>,
+    _snapshot: bool,
+    png_out: Option<&Path>,
+    width: Option<f32>,
+    height: Option<f32>,
+    schema: bool,
+) -> ExitCode {
+    if schema {
+        return print_json(&gera_ui::ui_json_schema());
+    }
+    let mut spec = if let Some(p) = path {
+        let text = match fs::read_to_string(p) {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!("failed to read UI spec {}: {err}", p.display());
+                return ExitCode::from(2);
+            }
+        };
+        match serde_json::from_str::<gera_ui::UiTreeSpec>(&text) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("invalid UI spec {}: {err}", p.display());
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        gera_ui::demo_hud_spec()
+    };
+    if let Some(w) = width {
+        spec.viewport[0] = w;
+    }
+    if let Some(h) = height {
+        spec.viewport[1] = h;
+    }
+    let mut tree = match gera_ui::UiTree::from_spec(&spec) {
+        Ok(t) => t,
+        Err(err) => {
+            eprintln!("failed to build UI tree: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(out_p) = png_out
+        && let Err(err) = gera_ui::write_ui_png(&mut tree, out_p)
+    {
+        eprintln!("failed to write UI PNG {}: {err}", out_p.display());
+        return ExitCode::from(2);
+    }
+    let snap = tree.snapshot();
+    print_json(&snap)
+}
+
+
+fn parse_vec3_csv(s: &str) -> Result<[f32; 3], String> {
+    let parts: Vec<f32> = s
+        .split(',')
+        .map(|p| p.trim().parse::<f32>().map_err(|e| format!("invalid float '{p}': {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    if parts.len() != 3 {
+        return Err(format!("expected 3 comma-separated floats, got '{s}'"));
+    }
+    Ok([parts[0], parts[1], parts[2]])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_nav_cmd(
+    gpk: Option<&Path>,
+    gpk_out: Option<&Path>,
+    do_path: bool,
+    start_str: &str,
+    goal_str: &str,
+    smooth: bool,
+    crowd_agents: usize,
+    crowd_ticks: usize,
+    schema: bool,
+) -> ExitCode {
+    if schema {
+        return print_json(&serde_json::json!({
+            "nav_query_schema": gera_nav::nav_query_json_schema(),
+            "agent_config_schema": gera_nav::agent_config_json_schema(),
+        }));
+    }
+    let cfg = gera_nav::AgentConfig::default();
+    let nav = if let Some(gpk_path) = gpk {
+        let archive = match gera_assets::GpkArchive::from_file(gpk_path) {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("failed to open gpk {}: {e}", gpk_path.display());
+                return ExitCode::from(2);
+            }
+        };
+        match gera_nav::NavMesh::build_from_gpk(&archive, &cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("failed to build navmesh from gpk: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        let tris = gera_nav::procedural_arena_triangles();
+        match gera_nav::NavMesh::build_from_triangles(&tris, &cfg) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("failed to build procedural navmesh: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    };
+
+    let mut gpk_baked_bytes = None;
+    if let Some(out_path) = gpk_out {
+        let mut builder = gera_assets::GpkBuilder::new();
+        if let Err(e) = gera_nav::add_navmesh_to_gpk(&mut builder, "navmesh", &nav) {
+            eprintln!("failed to add navmesh to gpk: {e}");
+            return ExitCode::from(2);
+        }
+        match builder.build() {
+            Ok(bytes) => {
+                if let Err(e) = fs::write(out_path, &bytes) {
+                    eprintln!("failed to write {}: {e}", out_path.display());
+                    return ExitCode::from(2);
+                }
+                gpk_baked_bytes = Some(bytes.len());
+            }
+            Err(e) => {
+                eprintln!("failed to build gpk: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let path_res = if do_path {
+        let start = match parse_vec3_csv(start_str) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("invalid --start: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let goal = match parse_vec3_csv(goal_str) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("invalid --goal: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        Some(gera_nav::find_path(
+            &nav,
+            &gera_nav::NavPathQuery {
+                start,
+                goal,
+                smooth,
+            },
+        ))
+    } else {
+        None
+    };
+
+    let crowd_res = if crowd_agents > 0 {
+        let mut sim = gera_nav::CrowdSim::new(gera_nav::CrowdConfig::default());
+        for i in 0..crowd_agents {
+            let angle = (i as f32) * std::f32::consts::TAU / (crowd_agents as f32);
+            let r = 5.5 + ((i % 3) as f32) * 0.5;
+            let x = angle.cos() * r;
+            let z = angle.sin() * r;
+            sim.add_agent([x, z], [-x, -z], 0.35, 3.0);
+        }
+        for _ in 0..crowd_ticks {
+            sim.step(None);
+        }
+        Some(sim.report())
+    } else {
+        None
+    };
+
+    print_json(&serde_json::json!({
+        "navmesh": nav.summary(),
+        "gpk_baked_bytes": gpk_baked_bytes,
+        "path": path_res,
+        "crowd": crowd_res,
+    }))
+}
+
+fn run_render_visbuffer(
+    width: u32,
+    height: u32,
+    ddgi: bool,
+    vis_mode: &str,
+    out: &Path,
+    reference: Option<&Path>,
+) -> ExitCode {
+    use gera_math::{Mat4, Vec3};
+    use gera_render::{
+        CameraSpec, DdgiConfig, GeraRenderOptions, GeraRenderer, ImageTolerances, PrimitiveMesh,
+        RenderInstance, RenderLight, RenderMaterial, RenderSceneInput, VisBufferMode,
+        VisBufferOptions, compare_rgba8, decode_png_rgba, encode_png_rgba, fnv1a64_hex,
+    };
+    let mode = match vis_mode {
+        "pbr_ddgi" => VisBufferMode::PbrDdgi,
+        "meshlet_id" => VisBufferMode::MeshletId,
+        "triangle_id" => VisBufferMode::TriangleId,
+        "ddgi_only" => VisBufferMode::DdgiOnly,
+        other => {
+            eprintln!("invalid --vis-mode '{other}' (expected pbr_ddgi|meshlet_id|triangle_id|ddgi_only)");
+            return ExitCode::from(2);
+        }
+    };
+    let mut renderer = match GeraRenderer::new() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("failed to initialize GeraRenderer: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let materials = vec![
+        RenderMaterial { base_color: [0.78, 0.78, 0.76, 1.0], roughness: 0.85, metallic: 0.0, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.85, 0.18, 0.15, 1.0], roughness: 0.8, metallic: 0.0, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.18, 0.45, 0.88, 1.0], roughness: 0.35, metallic: 0.1, ao: 1.0, ..Default::default() },
+        RenderMaterial { base_color: [0.95, 0.78, 0.35, 1.0], roughness: 0.25, metallic: 0.85, ao: 1.0, ..Default::default() },
+    ];
+    let instances = vec![
+        RenderInstance { model: Mat4::from_scale(Vec3::new(14.0, 1.0, 14.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Plane, mesh_id: None, material_id: 0, entity_id: 1, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(-4.5, 2.0, 0.0)) * Mat4::from_scale(Vec3::new(0.4, 4.0, 8.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Cube, mesh_id: None, material_id: 1, entity_id: 2, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(2.0, 1.5, -1.0)) * Mat4::from_scale(Vec3::new(1.2, 3.0, 1.2)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Cylinder, mesh_id: None, material_id: 2, entity_id: 3, flags: 0 },
+        RenderInstance { model: Mat4::from_translation(Vec3::new(-0.8, 1.0, 1.0)) * Mat4::from_scale(Vec3::splat(1.0)), bounds_sphere: [0.0; 4], mesh: PrimitiveMesh::Sphere, mesh_id: None, material_id: 3, entity_id: 4, flags: 0 },
+    ];
+    let lights = vec![
+        RenderLight { pos_or_dir: [-0.45, -0.82, -0.35, 0.0], color: [1.0, 0.96, 0.90], intensity: 3.2 },
+        RenderLight { pos_or_dir: [-2.0, 3.5, 2.5, 1.0], color: [0.9, 0.95, 1.0], intensity: 14.0 },
+    ];
+    let scene = RenderSceneInput {
+        instances,
+        materials,
+        lights,
+        camera: CameraSpec {
+            position: Vec3::new(5.5, 4.5, 8.5),
+            target: Vec3::new(-0.5, 1.2, 0.0),
+            up: Vec3::Y,
+            fov_deg: 48.0,
+            near: 0.1,
+            far: 150.0,
+        },
+        clear_color: [0.12, 0.16, 0.24, 1.0],
+    };
+    let opts = VisBufferOptions {
+        render: GeraRenderOptions {
+            width,
+            height,
+            enable_shadows: true,
+            enable_frustum_culling: true,
+            enable_hiz: false,
+            shadow_map_size: 256,
+            csm_cascades: 3,
+        },
+        ddgi: DdgiConfig {
+            origin: [-4.5, 0.5, -4.5],
+            spacing: [3.0, 1.8, 3.0],
+            dims: [4, 3, 4],
+            rays_per_probe: 48,
+            hysteresis: 0.0,
+            intensity: 0.9,
+            max_ray_distance: 18.0,
+            enabled: ddgi,
+        },
+        mode,
+    };
+    let frame = match renderer.render_scene_visbuffer(&scene, opts, &[]) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("visbuffer render failed: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let png_bytes = match encode_png_rgba(frame.width, frame.height, &frame.rgba) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("PNG encode failed: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = fs::write(out, &png_bytes) {
+        eprintln!("failed to write {}: {e}", out.display());
+        return ExitCode::from(2);
+    }
+    let diff = if let Some(ref_path) = reference {
+        let ref_bytes = match fs::read(ref_path) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("failed to read reference {}: {e}", ref_path.display());
+                return ExitCode::from(2);
+            }
+        };
+        let (rw, rh, ref_rgba) = match decode_png_rgba(&ref_bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("failed to decode reference PNG: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        if rw != frame.width || rh != frame.height {
+            eprintln!("reference PNG {rw}x{rh} != rendered {}x{}", frame.width, frame.height);
+            return ExitCode::from(2);
+        }
+        match compare_rgba8(&ref_rgba, &frame.rgba, frame.width, frame.height, &ImageTolerances::default()) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                eprintln!("compare failed: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        None
+    };
+
+    let code = print_json(&serde_json::json!({
+        "out": out.display().to_string(),
+        "png_bytes": png_bytes.len(),
+        "png_hash": fnv1a64_hex(&png_bytes),
+        "stats": frame.stats,
+        "reference_diff": diff,
+    }));
+    if let Some(ref d) = diff
+        && !d.passed
+    {
+        return ExitCode::FAILURE;
+    }
+    code
 }

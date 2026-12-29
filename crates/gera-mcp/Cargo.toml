@@ -1,0 +1,33 @@
+[package]
+name = "gera-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AI-native Model Context Protocol (MCP 2025-06-18 / 2025-11-25) JSON-RPC 2.0 stdio server for Gera with fused 1-turn step+observe+render"
+
+[dependencies]
+gera-anim = { path = "../gera-anim" }
+gera-assets = { path = "../gera-assets" }
+gera-script = { path = "../gera-script" }
+gera-nav = { path = "../gera-nav" }
+gera-render = { path = "../gera-render" }
+gera-ui = { path = "../gera-ui" }
+gera-core = { path = "../gera-core" }
+gera-ecs = { path = "../gera-ecs" }
+gera-headless = { path = "../gera-headless" }
+gera-inspect = { path = "../gera-inspect" }
+gera-math = { path = "../gera-math" }
+gera-net = { path = "../gera-net" }
+gera-scene = { path = "../gera-scene" }
+gera-schema = { path = "../gera-schema" }
+gera-sculta = { path = "../gera-sculta" }
+gera-test = { path = "../gera-test" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

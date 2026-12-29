@@ -1,0 +1,19 @@
+[package]
+name = "gera-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AI-native declarative retained UI for Gera: JSON/RON schema (schemars), deterministic Clay/Flexbox layout, AccessKit-inspired JSON snapshots, POD UiQuad draw list, and headless PNG rasterizer"
+
+[dependencies]
+bytemuck.workspace = true
+png.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

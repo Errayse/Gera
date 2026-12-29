@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "viewport": [
+    640,
+    360
+  ],
+  "root": {
+    "id": "hud_root",
+    "role": "container",
+    "children": [
+      {
+        "id": "title",
+        "role": "text",
+        "text": "Gera"
+      },
+      {
+        "id": "score",
+        "role": "text",
+        "text": "Score: {player:score}"
+      },
+      {
+        "id": "position",
+        "role": "text",
+        "text": "X: {player:position.x}"
+      }
+    ]
+  }
+}

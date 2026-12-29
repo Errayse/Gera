@@ -1,0 +1,236 @@
+{
+  "ticks": 20,
+  "seed": 42,
+  "policy": "preserve",
+  "initial": [
+    {
+      "name": "scene.json",
+      "kind": "scene",
+      "file": "scene.json"
+    },
+    {
+      "name": "hud.ui.json",
+      "kind": "ui",
+      "file": "hud.ui.json"
+    },
+    {
+      "name": "player.script.json",
+      "kind": "script",
+      "file": "player.script.json"
+    }
+  ],
+  "reloads": [
+    {
+      "tick": 5,
+      "label": "scene-and-ui",
+      "changes": [
+        {
+          "name": "scene.json",
+          "kind": "scene",
+          "file": "scene_v2.json"
+        },
+        {
+          "name": "hud.ui.json",
+          "kind": "ui",
+          "file": "hud_v2.ui.json"
+        }
+      ]
+    },
+    {
+      "tick": 10,
+      "label": "gpk-overlay",
+      "changes": [
+        {
+          "name": "patch",
+          "kind": "gpk",
+          "pack": {
+            "player.script.json": {
+              "schema_version": "1",
+              "name": "player_controller",
+              "description": "Детерминированное движение, сбор очков и события",
+              "target": "actor",
+              "fuel_per_entity": 1000,
+              "fuel_per_tick": 100000,
+              "state": {
+                "steps": 0
+              },
+              "capabilities": {
+                "read": [
+                  "position.x",
+                  "speed",
+                  "score"
+                ],
+                "write": [
+                  "position.x",
+                  "score"
+                ],
+                "emit": [
+                  "checkpoint"
+                ],
+                "listen": [
+                  "bonus"
+                ],
+                "count_tags": [
+                  "actor"
+                ]
+              },
+              "nodes": {
+                "x": {
+                  "op": "read",
+                  "field": "position.x"
+                },
+                "speed": {
+                  "op": "read",
+                  "field": "speed",
+                  "default": 1
+                },
+                "delta": {
+                  "op": "binary",
+                  "kind": "mul",
+                  "a": "speed",
+                  "b": 2
+                },
+                "next_x": {
+                  "op": "binary",
+                  "kind": "add",
+                  "a": "x",
+                  "b": "delta"
+                },
+                "steps": {
+                  "op": "get_state",
+                  "name": "steps"
+                },
+                "next_steps": {
+                  "op": "binary",
+                  "kind": "add",
+                  "a": "steps",
+                  "b": 1
+                },
+                "mod": {
+                  "op": "binary",
+                  "kind": "rem",
+                  "a": "next_steps",
+                  "b": 5
+                },
+                "reached": {
+                  "op": "binary",
+                  "kind": "eq",
+                  "a": "mod",
+                  "b": 0
+                },
+                "score": {
+                  "op": "read",
+                  "field": "score",
+                  "default": 0
+                },
+                "bonus": {
+                  "op": "event_sum",
+                  "event": "bonus"
+                },
+                "score_bonus": {
+                  "op": "binary",
+                  "kind": "add",
+                  "a": "score",
+                  "b": "bonus"
+                },
+                "reward": {
+                  "op": "binary",
+                  "kind": "add",
+                  "a": "score_bonus",
+                  "b": 10
+                },
+                "random": {
+                  "op": "random"
+                },
+                "actors": {
+                  "op": "count_tag",
+                  "tag": "actor"
+                },
+                "jitter": {
+                  "op": "binary",
+                  "kind": "div",
+                  "a": "random",
+                  "b": "actors"
+                },
+                "final_score": {
+                  "op": "binary",
+                  "kind": "add",
+                  "a": "reward",
+                  "b": "jitter"
+                }
+              },
+              "body": [
+                {
+                  "id": "move",
+                  "op": "write",
+                  "field": "position.x",
+                  "value": "next_x"
+                },
+                {
+                  "id": "count",
+                  "op": "set_state",
+                  "name": "steps",
+                  "value": "next_steps"
+                },
+                {
+                  "id": "apply_bonus",
+                  "op": "write",
+                  "field": "score",
+                  "value": "score_bonus"
+                },
+                {
+                  "id": "check_checkpoint",
+                  "op": "if",
+                  "condition": "reached",
+                  "then": [
+                    {
+                      "id": "reward_score",
+                      "op": "write",
+                      "field": "score",
+                      "value": "final_score"
+                    },
+                    {
+                      "id": "notify",
+                      "op": "emit",
+                      "event": "checkpoint",
+                      "value": "next_x"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "tick": 12,
+      "label": "invalid-scene",
+      "changes": [
+        {
+          "name": "scene.json",
+          "kind": "scene",
+          "file": "invalid_scene.json"
+        }
+      ]
+    },
+    {
+      "tick": 17,
+      "label": "remove-overlay",
+      "changes": [
+        {
+          "action": "remove_overlay",
+          "name": "patch",
+          "kind": "gpk"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "tick": 3,
+      "event": "bonus",
+      "value": 5
+    }
+  ]
+}

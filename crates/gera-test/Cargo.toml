@@ -8,9 +8,17 @@ repository.workspace = true
 description = "Declarative .test.json runner with gera-ecs schedule randomization, Spatial Contact Graph asserts, and pure-Rust Golden PNG diff"
 
 [dependencies]
+gera-assets = { path = "../gera-assets" }
+gera-script = { path = "../gera-script" }
+gera-anim = { path = "../gera-anim" }
 gera-core = { path = "../gera-core" }
+gera-nav = { path = "../gera-nav" }
+gera-render = { path = "../gera-render" }
+gera-math = { path = "../gera-math" }
+gera-ui = { path = "../gera-ui" }
 gera-sculta = { path = "../gera-sculta" }
 gera-inspect = { path = "../gera-inspect" }
+gera-net = { path = "../gera-net" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
 png.workspace = true

@@ -5,11 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "GPU-driven AAA renderer for Gera over wgpu 30: declarative RenderGraph, meshlets (64v/126t), compute frustum + Hi-Z culling, draw_indexed_indirect, Cook-Torrance PBR, and CSM shadows"
+description = "GPU-driven AAA renderer for Gera over wgpu 30: declarative RenderGraph, meshlets (64v/126t), compute frustum + Hi-Z culling, draw_indexed_indirect, Cook-Torrance PBR, CSM shadows, Visibility Buffer, and DDGI"
 
 [dependencies]
 bytemuck.workspace = true
 gera-math = { path = "../gera-math" }
+png.workspace = true
 pollster.workspace = true
 serde.workspace = true
 serde_json.workspace = true

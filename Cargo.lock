@@ -308,6 +308,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-anim"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "gera-assets",
+ "gera-math",
+ "pollster",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wgpu",
+]
+
+[[package]]
+name = "gera-assets"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "gera-math",
+ "gera-render",
+ "gera-schema",
+ "gera-sculta",
+ "gera-stream",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "gera-audio"
 version = "0.2.0"
 dependencies = [
@@ -320,6 +350,8 @@ name = "gera-cli"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "gera-anim",
+ "gera-assets",
  "gera-audio",
  "gera-core",
  "gera-ecs",
@@ -327,13 +359,18 @@ dependencies = [
  "gera-inspect",
  "gera-jobs",
  "gera-math",
+ "gera-mcp",
+ "gera-nav",
+ "gera-net",
  "gera-physics",
  "gera-render",
  "gera-scene",
  "gera-schema",
+ "gera-script",
  "gera-sculta",
  "gera-stream",
  "gera-test",
+ "gera-ui",
  "serde",
  "serde_json",
 ]
@@ -403,6 +440,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-mcp"
+version = "0.2.0"
+dependencies = [
+ "gera-anim",
+ "gera-assets",
+ "gera-core",
+ "gera-ecs",
+ "gera-headless",
+ "gera-inspect",
+ "gera-math",
+ "gera-nav",
+ "gera-net",
+ "gera-render",
+ "gera-scene",
+ "gera-schema",
+ "gera-script",
+ "gera-sculta",
+ "gera-test",
+ "gera-ui",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "gera-nav"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "gera-assets",
+ "gera-math",
+ "gera-render",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "gera-net"
+version = "0.2.0"
+dependencies = [
+ "gera-core",
+ "gera-scene",
+ "gera-schema",
+ "rand_chacha",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "gera-physics"
 version = "0.2.0"
 dependencies = [
@@ -418,6 +508,7 @@ version = "0.2.0"
 dependencies = [
  "bytemuck",
  "gera-math",
+ "png",
  "pollster",
  "serde",
  "serde_json",
@@ -449,6 +540,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-script"
+version = "0.2.0"
+dependencies = [
+ "gera-assets",
+ "gera-ecs",
+ "gera-scene",
+ "gera-schema",
+ "gera-ui",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "gera-sculta"
 version = "0.2.0"
 dependencies = [
@@ -471,12 +577,32 @@ dependencies = [
 name = "gera-test"
 version = "0.2.0"
 dependencies = [
+ "gera-anim",
+ "gera-assets",
  "gera-core",
  "gera-inspect",
+ "gera-math",
+ "gera-nav",
+ "gera-net",
+ "gera-render",
  "gera-scene",
  "gera-schema",
+ "gera-script",
  "gera-sculta",
+ "gera-ui",
  "png",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "gera-ui"
+version = "0.2.0"
+dependencies = [
+ "bytemuck",
+ "png",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror",

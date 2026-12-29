@@ -15,4 +15,6 @@ pub enum RenderError {
     InvalidGraph(String),
     #[error("invalid CSM configuration: {0}")]
     InvalidCsmConfig(String),
+    #[error("invalid scene or image data: {0}")]
+    InvalidScene(String),
 }

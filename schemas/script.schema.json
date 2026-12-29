@@ -1,0 +1,578 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScriptSpec",
+  "description": "Корневой документ скрипта. Выполняется для каждой подходящей сущности на каждом тике.",
+  "type": "object",
+  "properties": {
+    "body": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Statement"
+      }
+    },
+    "capabilities": {
+      "$ref": "#/$defs/Capabilities",
+      "default": {
+        "count_tags": [],
+        "emit": [],
+        "listen": [],
+        "read": [],
+        "write": []
+      }
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fuel_per_entity": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 10000,
+      "minimum": 0
+    },
+    "fuel_per_tick": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 1000000,
+      "minimum": 0
+    },
+    "name": {
+      "type": "string"
+    },
+    "nodes": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ExprOp"
+      },
+      "default": {}
+    },
+    "schema_version": {
+      "type": "string",
+      "default": "1"
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "format": "double"
+      },
+      "default": {}
+    },
+    "target": {
+      "description": "Тег сущностей или \"*\" для всех сущностей с ScriptEntity.",
+      "type": "string",
+      "default": "*"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "body"
+  ],
+  "$defs": {
+    "BinaryOp": {
+      "description": "Бинарная операция.",
+      "type": "string",
+      "enum": [
+        "add",
+        "sub",
+        "mul",
+        "div",
+        "rem",
+        "min",
+        "max",
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge",
+        "and",
+        "or"
+      ]
+    },
+    "Capabilities": {
+      "description": "Разрешения песочницы. Пустой список запрещает соответствующий доступ.",
+      "type": "object",
+      "properties": {
+        "count_tags": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "emit": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "listen": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "read": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "write": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExprOp": {
+      "description": "Узел графа выражений.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "const"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "tick"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op"
+          ]
+        },
+        {
+          "description": "Прочитать числовое поле текущей сущности ECS.",
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "field": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "read"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "field"
+          ]
+        },
+        {
+          "description": "Прочитать поле другой сущности по имени.",
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "entity": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "read_entity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "entity",
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "get_state"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/Operand"
+            },
+            "b": {
+              "$ref": "#/$defs/Operand"
+            },
+            "kind": {
+              "$ref": "#/$defs/BinaryOp"
+            },
+            "op": {
+              "type": "string",
+              "const": "binary"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "kind",
+            "a",
+            "b"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/Operand"
+            },
+            "kind": {
+              "$ref": "#/$defs/UnaryOp"
+            },
+            "op": {
+              "type": "string",
+              "const": "unary"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "kind",
+            "a"
+          ]
+        },
+        {
+          "description": "Выбрать a, если condition != 0, иначе b.",
+          "type": "object",
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/Operand"
+            },
+            "b": {
+              "$ref": "#/$defs/Operand"
+            },
+            "condition": {
+              "$ref": "#/$defs/Operand"
+            },
+            "op": {
+              "type": "string",
+              "const": "select"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "condition",
+            "a",
+            "b"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "event_count"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "event"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "event_sum"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "event"
+          ]
+        },
+        {
+          "description": "Детерминированное псевдослучайное число в [0, 1).",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "random"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op"
+          ]
+        },
+        {
+          "description": "Число сущностей с тегом.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "count_tag"
+            },
+            "tag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "tag"
+          ]
+        }
+      ]
+    },
+    "Operand": {
+      "description": "Операнд: числовая константа или идентификатор узла выражения.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Statement": {
+      "description": "Инструкция управления. Идентификатор id используется в диагностике.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "write"
+            },
+            "value": {
+              "$ref": "#/$defs/Operand"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "field",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "set_state"
+            },
+            "value": {
+              "$ref": "#/$defs/Operand"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "name",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "emit"
+            },
+            "value": {
+              "$ref": "#/$defs/Operand"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "event",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Operand"
+            },
+            "else": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Statement"
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "if"
+            },
+            "then": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Statement"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "condition",
+            "then"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Statement"
+              }
+            },
+            "count": {
+              "$ref": "#/$defs/Operand"
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "repeat"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "count",
+            "body"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Statement"
+              }
+            },
+            "condition": {
+              "$ref": "#/$defs/Operand"
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "type": "string",
+              "const": "while"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "condition",
+            "body"
+          ]
+        }
+      ]
+    },
+    "UnaryOp": {
+      "description": "Унарная операция.",
+      "type": "string",
+      "enum": [
+        "neg",
+        "abs",
+        "not",
+        "floor",
+        "sqrt"
+      ]
+    }
+  }
+}

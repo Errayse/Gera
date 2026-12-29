@@ -1,0 +1,71 @@
+{
+  "schema_version": "0.1",
+  "name": "anim_ui_demo",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "entities": [
+    {
+      "name": "floor",
+      "tags": [
+        "ground"
+      ],
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ]
+      },
+      "mesh": {
+        "kind": "plane",
+        "size": [
+          20,
+          20
+        ]
+      },
+      "collider": {
+        "shape": "auto"
+      }
+    },
+    {
+      "name": "hero",
+      "tags": [
+        "actor",
+        "animated"
+      ],
+      "place": {
+        "on": "@floor",
+        "align": "center",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "mesh": {
+        "kind": "capsule",
+        "radius": 0.35,
+        "length": 1.1
+      },
+      "collider": {
+        "shape": "auto"
+      }
+    }
+  ],
+  "cameras": [
+    {
+      "name": "main",
+      "position": [
+        0,
+        2.2,
+        5
+      ],
+      "look_at": "@hero",
+      "fov_deg": 50,
+      "active": true
+    }
+  ]
+}

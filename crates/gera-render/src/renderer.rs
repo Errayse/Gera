@@ -160,12 +160,21 @@ pub struct RenderedTarget {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct PrimitiveInfo {
-    first_index: u32,
-    index_count: u32,
-    base_vertex: i32,
-    local_bounds: [f32; 4],
-    meshlet_count: u32,
+pub(crate) struct PrimitiveInfo {
+    pub(crate) first_index: u32,
+    pub(crate) index_count: u32,
+    pub(crate) base_vertex: i32,
+    pub(crate) local_bounds: [f32; 4],
+    pub(crate) meshlet_count: u32,
+}
+
+/// Отметка состояния динамических мешей рендерера.
+#[derive(Debug, Clone, Copy)]
+pub struct DynamicMeshMark {
+    meshes: usize,
+    vertices: usize,
+    indices: usize,
+    meshlets: u32,
 }
 
 struct DynamicGpuBuffers {
@@ -183,17 +192,17 @@ struct DynamicGpuBuffers {
 
 /// GPU-driven AAA renderer over `wgpu 30` (hardware Vulkan & headless Lavapipe parity).
 pub struct GeraRenderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    adapter_name: String,
-    backend: String,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) adapter_name: String,
+    pub(crate) backend: String,
 
-    mega_vertex_buf: wgpu::Buffer,
-    mega_index_buf: wgpu::Buffer,
-    primitives: Vec<PrimitiveInfo>,
+    pub(crate) mega_vertex_buf: wgpu::Buffer,
+    pub(crate) mega_index_buf: wgpu::Buffer,
+    pub(crate) primitives: Vec<PrimitiveInfo>,
     cpu_vertices: Vec<PbrVertex>,
     cpu_indices: Vec<u32>,
-    total_meshlets: u32,
+    pub(crate) total_meshlets: u32,
 
     cull_pipeline: wgpu::ComputePipeline,
     cull_bgl: wgpu::BindGroupLayout,
@@ -201,11 +210,12 @@ pub struct GeraRenderer {
     hiz_copy_bgl: wgpu::BindGroupLayout,
     hiz_down_pipeline: wgpu::ComputePipeline,
     hiz_down_bgl: wgpu::BindGroupLayout,
-    shadow_pipeline: wgpu::RenderPipeline,
-    shadow_bgl: wgpu::BindGroupLayout,
+    pub(crate) shadow_pipeline: wgpu::RenderPipeline,
+    pub(crate) shadow_bgl: wgpu::BindGroupLayout,
     pbr_pipeline: wgpu::RenderPipeline,
     pbr_bgl: wgpu::BindGroupLayout,
-    shadow_sampler: wgpu::Sampler,
+    pub(crate) shadow_sampler: wgpu::Sampler,
+    pub(crate) vis_pipelines: crate::visbuffer::VisBufferPipelines,
 
     buffers: DynamicGpuBuffers,
 }
@@ -305,13 +315,13 @@ impl GeraRenderer {
             &device,
             "gera-mega-vb",
             bytemuck::cast_slice(&mega_verts),
-            wgpu::BufferUsages::VERTEX,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
         );
         let mega_index_buf = create_mega_buffer(
             &device,
             "gera-mega-ib",
             bytemuck::cast_slice(&mega_indices),
-            wgpu::BufferUsages::INDEX,
+            wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
         );
 
         // Compile WGSL shader modules
@@ -613,6 +623,7 @@ impl GeraRenderer {
 
         let buffers = DynamicGpuBuffers::new(&device, 1024, 256);
 
+        let vis_pipelines = crate::visbuffer::VisBufferPipelines::new(&device);
         Ok(Self {
             device,
             queue,
@@ -635,6 +646,7 @@ impl GeraRenderer {
             pbr_pipeline,
             pbr_bgl,
             shadow_sampler,
+            vis_pipelines,
             buffers,
         })
     }
@@ -699,7 +711,7 @@ impl GeraRenderer {
                 &self.device,
                 "gera-mega-vb",
                 vert_bytes,
-                wgpu::BufferUsages::VERTEX,
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
             );
         } else {
             self.queue
@@ -710,12 +722,36 @@ impl GeraRenderer {
                 &self.device,
                 "gera-mega-ib",
                 idx_bytes,
-                wgpu::BufferUsages::INDEX,
+                wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
             );
         } else {
             self.queue.write_buffer(&self.mega_index_buf, 0, idx_bytes);
         }
         (self.primitives.len() - 1) as u32
+    }
+
+    /// Запомнить границу динамических мешей для временной загрузки.
+    pub fn dynamic_mesh_mark(&self) -> DynamicMeshMark {
+        DynamicMeshMark {
+            meshes: self.primitives.len(),
+            vertices: self.cpu_vertices.len(),
+            indices: self.cpu_indices.len(),
+            meshlets: self.total_meshlets,
+        }
+    }
+
+    /// Удалить динамические меши, зарегистрированные после отметки.
+    pub fn restore_dynamic_meshes(&mut self, mark: DynamicMeshMark) {
+        if mark.meshes >= PrimitiveMesh::COUNT
+            && mark.meshes <= self.primitives.len()
+            && mark.vertices <= self.cpu_vertices.len()
+            && mark.indices <= self.cpu_indices.len()
+        {
+            self.primitives.truncate(mark.meshes);
+            self.cpu_vertices.truncate(mark.vertices);
+            self.cpu_indices.truncate(mark.indices);
+            self.total_meshlets = mark.meshlets;
+        }
     }
 
     pub fn primitive_meshlet_count(&self, kind: PrimitiveMesh) -> u32 {

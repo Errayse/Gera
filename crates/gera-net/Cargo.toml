@@ -1,0 +1,20 @@
+[package]
+name = "gera-net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic server-authoritative multiplayer netcode with bit-level delta compression, client-side prediction, rollback/reconciliation, chunk interest management, and simulated/UDP transports"
+
+[dependencies]
+gera-core = { path = "../gera-core" }
+gera-scene = { path = "../gera-scene" }
+gera-schema = { path = "../gera-schema" }
+rand_chacha.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

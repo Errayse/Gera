@@ -1,0 +1,32 @@
+{
+  "schema_version": "0.1",
+  "name": "nav_gi_demo_test",
+  "scene": "scene.json",
+  "seed": 42,
+  "fixed_hz": 60,
+  "ticks": 10,
+  "asserts": [
+    {
+      "kind": "entity_exists",
+      "selector": "tag:ground"
+    },
+    {
+      "kind": "nav_path_deterministic",
+      "start": [-7.0, 0.0, 0.0],
+      "goal": [7.0, 0.0, 0.0],
+      "smooth": true,
+      "min_length": 15.0,
+      "max_length": 25.0
+    },
+    {
+      "kind": "image_matches_reference",
+      "reference_png": "examples/nav_gi_demo/reference_visbuffer_ddgi.png",
+      "width": 320,
+      "height": 240,
+      "min_ssim": 0.99,
+      "min_psnr_db": 38.0,
+      "max_mae": 1.0,
+      "ddgi": true
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[package]
+name = "gera-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-copy GPU-ready binary asset pipeline (.gpk v1) for Gera: 64-byte aligned AlignedBuffer, deterministic GpkBuilder with pre-baked 64v/126t meshlets, SHA-256 integrity, AssetVfs layering, and budgeted AssetStreamQueue"
+
+[dependencies]
+bytemuck.workspace = true
+gera-math = { path = "../gera-math" }
+gera-render = { path = "../gera-render" }
+gera-schema = { path = "../gera-schema" }
+gera-sculta = { path = "../gera-sculta" }
+gera-stream = { path = "../gera-stream" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

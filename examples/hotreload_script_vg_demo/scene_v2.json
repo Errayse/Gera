@@ -1,0 +1,40 @@
+{
+  "schema_version": "0.1",
+  "name": "hot_reload_demo",
+  "entities": [
+    {
+      "name": "player",
+      "tags": [
+        "actor"
+      ],
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ]
+      },
+      "components": {
+        "speed": 1,
+        "score": 0
+      }
+    },
+    {
+      "name": "companion",
+      "tags": [
+        "actor"
+      ],
+      "transform": {
+        "position": [
+          2,
+          0,
+          0
+        ]
+      },
+      "components": {
+        "speed": 1,
+        "score": 0
+      }
+    }
+  ]
+}
