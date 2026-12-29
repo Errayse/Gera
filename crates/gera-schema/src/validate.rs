@@ -990,6 +990,20 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                 }
             }
             TestAssertSpec::HotReloadDeterministic { .. } => {}
+            TestAssertSpec::UnifiedRollbackDeterministic { .. } => {}
+            TestAssertSpec::ClusterCullingConservative { backend, .. } => {
+                if let Some(b) = backend
+                    && !matches!(b.as_str(), "auto" | "gpu" | "cpu")
+                {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.backend"),
+                        "cluster_culling_conservative backend must be auto, gpu or cpu",
+                        None,
+                    );
+                }
+            }
             TestAssertSpec::VirtualGeometryBudget {
                 error_threshold, ..
             } => {

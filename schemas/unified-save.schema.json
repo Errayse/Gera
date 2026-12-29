@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "active_inputs": {
+      "type": "object"
+    },
+    "audio_scene": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "cameras": {
+      "type": "array"
+    },
+    "clock": {
+      "type": "object"
+    },
+    "config": {
+      "type": "object"
+    },
+    "contacts": {
+      "type": "array"
+    },
+    "emitted_events": {
+      "type": "array"
+    },
+    "entities": {
+      "items": {
+        "required": [
+          "id",
+          "name",
+          "transform"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "format": {
+      "const": "gera-unified-save-1"
+    },
+    "gravity": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "input_log": {
+      "type": "array"
+    },
+    "lights": {
+      "type": "array"
+    },
+    "mechanics": {
+      "type": "array"
+    },
+    "next_entity_id": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "options": {
+      "$defs": {
+        "ReloadPolicy": {
+          "description": "Политика переноса состояния при hot-reload.",
+          "oneOf": [
+            {
+              "const": "preserve",
+              "description": "Сохранить изменённые симуляцией значения; применить только изменённые автором поля.",
+              "type": "string"
+            },
+            {
+              "const": "reset",
+              "description": "Сбросить симуляцию к новым данным ассетов (как при холодном старте).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Настройки подключения скриптов к GeraApp.",
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ReloadPolicy",
+          "default": "preserve"
+        },
+        "scene": {
+          "default": "scene.json",
+          "type": "string"
+        },
+        "scripts": {
+          "default": [],
+          "description": "Пустой список — автоматически использовать все *.script.json.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "xpbd": {
+          "default": true,
+          "description": "Использовать XPBD-физику с разрешением столкновений.",
+          "type": "boolean"
+        }
+      },
+      "title": "UnifiedOptions",
+      "type": "object"
+    },
+    "pending_inputs": {
+      "type": "array"
+    },
+    "rng": {
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "scripts": {
+      "properties": {
+        "epoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event_hash": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "incoming": {
+          "type": "array"
+        },
+        "last_error": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "Сущность -> скрипт -> переменная -> Q32.32",
+          "type": "object"
+        }
+      },
+      "required": [
+        "epoch",
+        "state",
+        "incoming",
+        "event_count",
+        "event_hash",
+        "error_count"
+      ],
+      "type": "object"
+    },
+    "vfs": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "active_inputs",
+    "audio_scene",
+    "cameras",
+    "clock",
+    "config",
+    "contacts",
+    "emitted_events",
+    "entities",
+    "format",
+    "gravity",
+    "input_log",
+    "lights",
+    "mechanics",
+    "next_entity_id",
+    "options",
+    "pending_inputs",
+    "scripts",
+    "vfs"
+  ],
+  "title": "Gera unified file checkpoint",
+  "type": "object"
+}

@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Декодированные метаданные little-endian секции GCD1 в .gpk v1, AssetKind::ClusterDag = 9",
+  "properties": {
+    "bounds": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "build_hash": {
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "clusters": {
+      "items": {
+        "properties": {
+          "bounds": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "consumer": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "producer": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "triangle_count": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "producer",
+          "consumer",
+          "triangle_count",
+          "bounds",
+          "page"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "groups": {
+      "items": {
+        "properties": {
+          "bounds": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "children": {
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "error": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "id": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parents": {
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "children",
+          "parents",
+          "error",
+          "page",
+          "bounds"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "levels": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "magic": {
+      "const": "GCD1"
+    },
+    "original_triangles": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "pages": {
+      "items": {
+        "properties": {
+          "checksum": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "clusters": {
+            "items": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "decoded_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encoded_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "clusters",
+          "encoded_bytes",
+          "decoded_bytes",
+          "pinned",
+          "checksum"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "magic",
+    "version",
+    "levels",
+    "original_triangles",
+    "bounds",
+    "build_hash",
+    "clusters",
+    "groups",
+    "pages"
+  ],
+  "title": "Gera baked cluster DAG metadata",
+  "type": "object"
+}

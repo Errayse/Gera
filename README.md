@@ -9,7 +9,7 @@
 
 ## Текущий статус
 
-- **Версия workspace:** `0.2.0` (Zero-Bevy Native Kernel + GPU-Driven AAA Renderer + Deterministic XPBD Physics & Streaming + Sculta/Audio + Deterministic Netcode (`gera-net`) & AI-Native MCP (`gera-mcp`) + Zero-copy `.gpk` ассеты (`gera-assets`) + Скелетная анимация (`gera-anim`) & AI-native UI (`gera-ui`) + Навигация (`gera-nav`) & Visibility Buffer / DDGI + Хот-релоад + Детерминированный скриптинг (`gera-script`) & Виртуальная геометрия — Этапы 1–13 ЗАВЕРШЕНЫ ✅)
+- **Версия workspace:** `0.2.0` (Zero-Bevy Native Kernel + GPU-Driven AAA Renderer + Deterministic XPBD Physics & Streaming + Sculta/Audio + Deterministic Netcode (`gera-net`) & AI-Native MCP (`gera-mcp`) + Zero-copy `.gpk` ассеты (`gera-assets`) + Скелетная анимация (`gera-anim`) & AI-native UI (`gera-ui`) + Навигация (`gera-nav`) & Visibility Buffer / DDGI + Хот-релоад + Детерминированный скриптинг (`gera-script`) & Виртуальная геометрия — Этапы 1–14 ЗАВЕРШЕНЫ ✅)
 - **Завершённые этапы:**
   - **Этап 1** *(21.12.2026)* — Исследование, аудит среды, первичная спецификация.
   - **Этап 2** *(21.12.2026)* — Cargo workspace, `gera-schema` (Draft 2020-12 JSON Schema, валидатор, парсер селекторов), `gera-cli`, эталонные примеры.
@@ -24,7 +24,8 @@
 - **Этап 11** *(28.12.2026)* — **Скелетная анимация (`gera-anim`) и AI-native UI (`gera-ui`)**: SoA-скелет с топологическим порядком, ACL Smallest-Three квантование кватернионов (8 байт `Pod`), детерминированное сэмплирование по тику, линейный и аддитивный блендинг, CPU LBS/DQS + WGSL GPU compute skinning (`wgpu 30`), запекание POD-секций `GSK1`/`GAC1` в `.gpk` v1 (`AssetKind::Skeleton`/`AnimClip`), импортер glTF 2.0 `.glb`, а также retained AI-native UI (`gera-ui`) с 2-проходным Flex-layout, AccessKit-подобным `UiSnapshot` JSON, 64-байтным `UiQuad` и headless PNG-растеризатором. CLI `gera anim` / `gera ui` / `gera bench --anim --ui`, MCP `gera_anim_inspect` / `gera_ui_snapshot`.
 - **Этап 12** *(28.12.2026)* — **Навигация (`gera-nav`) и Visibility Buffer / DDGI (`gera-render`)**: heightfield-навмеш из `.gpk`, детерминированный A* + funnel/string-pulling, ORCA/RVO2 избегание, `R32Uint` Visibility Buffer (PVP) + октаэдрический DDGI + pure-Rust SSIM/PSNR, 12 MCP-инструментов.
 - **Этап 13** *(29.12.2026)* — **Хот-релоад, детерминированный скриптинг (`gera-script`) и виртуальная геометрия**: транзакционное обновление сцен, UI, скриптов и .gpk на границе тика, регистровая ВМ Q32.32 с топливом, DAG кластерных LOD и стриминг страниц поверх Visibility Buffer, 15 MCP-инструментов.
-- **Следующий этап:** **Этап 14** — Интеграция скриптов и hot-reload в основной рантайм, live-инспекция и GPU-культинг виртуальной геометрии.
+- **Этап 14** *(29.12.2026)* — **Единый рантайм, live-инспекция и GPU-культинг виртуальной геометрии**: скрипты, hot-reload и XPBD в одном GeraApp, сетевой rollback, контрольные точки, трассировка и пауза через MCP, запечённые DAG кластеров в .gpk, асинхронная загрузка и двухпроходное WGSL-отсечение.
+- **Следующий этап:** **Этап 15** — Полностью GPU-driven виртуальный рендер и игровой персонаж.
 
 ---
 
@@ -100,25 +101,25 @@
 │   ├── gera-physics/                  # Слой 2: детерминированная SoA XPBD-физика (AABB/Sphere/Capsule/OBB, SpatialHash & BVH, raycast, state_hash)
 │   ├── gera-stream/                   # Слой 2: 64-битный чанковый стриминг мира (WorldPos, Floating Origin, гистерезис, LOD-кольца, StreamSummary)
 │   ├── gera-schema/                   # Слой 2: декларативные схемы, парсер селекторов, JSON Schema Draft 2020-12, валидатор
-│   ├── gera-core/                     # Слой 2: детерминированный рантайм GeraApp поверх gera-ecs, FixedClock, WorldRng, механики, чекпоинты
+│   ├── gera-core/                     # Слой 2: детерминированный рантайм GeraApp поверх gera-ecs, FixedClock, WorldRng, механики, чекпоинты; AppExtension и единый хэш
 │   ├── gera-scene/                    # Слой 3: AABB-размещение (on_top_of/next_to/inside), префабы, патчи, загрузчик SceneSpec
 │   ├── gera-inspect/                  # Слой 3: delta-first GeraInspector, Spatial Contact Graph, JSON-RPC 2.0 сервер
-│   ├── gera-render/                   # Слой 3: GPU-driven AAA рендер (wgpu 30): RenderGraph, meshlets 64v/126t, CSM, compute frustum/Hi-Z culling, indirect PBR
+│   ├── gera-render/                   # Слой 3: GPU-driven AAA рендер (wgpu 30): RenderGraph, meshlets 64v/126t, CSM, compute frustum/Hi-Z culling, indirect PBR; запечённые DAG, асинхронный стриминг, двухпроходное отсечение кластеров
 │   ├── gera-headless/                 # Слой 3: автономный offscreen-рендерер поверх gera-render (single + 4-view quad PNG + JSON manifest с RenderStats)
 │   ├── gera-test/                     # Слой 4: раннер .test.json, --randomize-schedule, pure-Rust Golden PNG diff (MAE/RMSE/PSNR/SSIM)
 │   ├── gera-sculta/                   # Слой 2: внешний CLI-мост к Sculta (без GPL-линковки), SHA-256 кэш .glb, zero-unsafe GLB 2.0 декодер, реестр моделей
 │   ├── gera-audio/                    # Слой 2: детерминированный headless процедурный аудио-движок (SoA-голоса, DSP-рецепты, шины, ducking, лимитер, 3D, WAV, AudioInspection)
-│   ├── gera-net/                      # Слой 3: детерминированный мультиплеер (bit-level delta, prediction, rollback/reconciliation, interest management, simulated & UDP transport)
-│   ├── gera-mcp/                      # Слой 4: AI-native MCP-сервер (JSON-RPC 2.0 over stdio, 15 инструментов, fused gera_step_observe_render)
-│   ├── gera-assets/                   # Слой 2: zero-copy GPU-ready `.gpk` v1 (AlignedBuffer 64 B, GpkBuilder, GpkArchive, AssetVfs, AssetStreamQueue)
+│   ├── gera-net/                      # Слой 3: детерминированный мультиплеер (bit-level delta, prediction, rollback/reconciliation, interest management, simulated & UDP transport); GRB1 rollback единого рантайма
+│   ├── gera-mcp/                      # Слой 4: AI-native MCP-сервер (JSON-RPC 2.0 over stdio, 20 инструментов, fused gera_step_observe_render)
+│   ├── gera-assets/                   # Слой 2: zero-copy GPU-ready `.gpk` v1 (AlignedBuffer 64 B, GpkBuilder, GpkArchive, AssetVfs, AssetStreamQueue); AssetKind::ClusterDag
 │   ├── gera-anim/                     # Слой 2: SoA скелетная анимация (PackedQuat, tick-sampling, blending, CPU/WGSL GPU skinning, .gpk/.glb)
 │   ├── gera-ui/                       # Слой 3: AI-native retained UI (JSON/schemars, 2-pass Flex layout, UiSnapshot, POD UiQuad, PNG rasterizer)
 │   ├── gera-nav/                      # Слой 3: детерминированный навмеш, A* + funnel, ORCA
-│   ├── gera-script/                   # Слой 3: декларативные скрипты, детерминированная ВМ Q32.32 и HotRuntime
+│   ├── gera-script/                   # Слой 3: декларативные скрипты, детерминированная ВМ Q32.32 и HotRuntime; UnifiedScripts, трассировка, файловые контрольные точки
 │   └── gera-cli/                      # Слой 4: единый CLI `gera` (включая `gera bench`, `gera render`, `gera pack`, `gera anim` и `gera ui`)
-├── schemas/                           # Экспортированные Draft 2020-12 JSON Schema (project, scene, test, script, reload)
+├── schemas/                           # Экспортированные Draft 2020-12 JSON Schema (project, scene, test, script, reload, unified, unified-save, live, rollback, cluster-dag)
 ├── examples/                          # Эталонные сцены и .test.json тесты
-├── research/                          # Исследования (включая 06–15)
+├── research/                          # Исследования (включая 06–16)
 └── spec/                              # Архитектурная спецификация (01-architecture.md) и Roadmap (02-roadmap.md)
 ```
 
@@ -133,7 +134,7 @@
 ## Быстрый старт и команды
 
 ```bash
-# 1. Прогнать все тесты (137 тестов, 22 крейта)
+# 1. Прогнать все тесты (144 теста, 22 крейта)
 cargo test --workspace
 
 # 2. Строгий Clippy (unsafe_code = forbid, unwrap_used = deny)
@@ -200,6 +201,11 @@ cargo run --release -p gera-cli -- inspect examples/sculta_audio_demo/scene.json
 | `gera_script` | Компиляция и выполнение детерминированного скрипта; script_hash, состояние и ошибки узлов. |
 | `gera_hot_reload` | Hot-reload сцен, UI, скриптов и .gpk-оверлеев, в том числе в живой сессии. |
 | `gera_virtual_geometry` | DAG кластерных LOD, бюджет треугольников, стриминг и рендер через Visibility Buffer. |
+| `gera_unified` | Единая симуляция со скриптами, XPBD и проверкой сетевого rollback. |
+| `gera_live` | Живая сессия: start, pause, step, resume, breakpoints, input, reload, assets, trace, checkpoint, restore, save, load, close. |
+| `gera_live_assets` | Поколения ассетов, история версий и журнал hot-reload. |
+| `gera_live_trace` | Трассировка инструкций и эффектов скриптов с фильтрами и пагинацией. |
+| `gera_clusters` | Запекание DAG в .gpk, инспекция и сравнение GPU/CPU-отсечения. |
 
 ### Новые CLI-команды (Этап 9)
 ```bash
@@ -393,6 +399,74 @@ cargo run --release -p gera-cli -- bench --virtual-geometry
 - **Побитовый детерминизм:** два независимых release-запуска дали идентичные по cmp и sha256sum JSON скрипта с дизассемблированием, JSON hot-reload и PNG 320×240 (`lod_hash` = 26381c90d1a881cc, SHA-256 PNG 0ed022f5bad445000a24cc64593093f8bbc6e8af3488cdad96edc975694b297d). Встроенный сценарий: `reload_hash` = f4790fdab93bfd12, `state_hash` = 9da5f6c745af5783.
 - **137 тестов зелёные** (+16 к Этапу 12), **0 предупреждений clippy**, **15 MCP-инструментов**, **0 пакетов Bevy**, **165 пакетов** в `Cargo.lock` (**0 новых внешних зависимостей**), release-бинарник **21.31 МБ** (22 342 672 байта).
 
+## Единый рантайм, live-инспекция и запечённые кластеры (Этап 14)
+
+### Архитектура
+- `gera-core`: `AppExtension` подключает расширение к расписанию `GeraApp`. В едином режиме тик выполняет ввод, hot-reload и скрипты, затем XPBD-физику. Прежний режим без расширения не изменился.
+- `gera-script`: `UnifiedScripts::create_app` / `UnifiedScripts::attach`. Скрипты читают и меняют положение, вращение, масштаб, скорость, импульсы и числовые компоненты, читают `contacts` и `input.<действие>`. Ошибка скрипта отменяет весь скриптовый этап тика.
+- `gera-physics`: отдельные множители гравитации, `lock_rotation` и обнаружение контактов покоя.
+- `gera-net::rollback`: `RollbackServer` и `RollbackClient` передают пакеты GRB1; клиент восстанавливает контрольную точку при неверном предсказании и проверяет хэш каждого подтверждённого тика.
+- `gera-assets` и `gera-render`: `AssetKind::ClusterDag = 9` хранит DAG в секции GCD1 контейнера .gpk v1. Старые архивы остаются читаемыми. `AsyncGeometryStreamer` читает страницы в рабочем потоке. `GpuClusterCuller` выполняет два прохода WGSL; `cull_clusters_cpu` — детерминированный эталон.
+- `gera-test`: живые сессии и ассерты `unified_rollback_deterministic`, `cluster_culling_conservative`.
+
+### Команды
+```bash
+# Скрипты + физика + hot-reload; сервер и клиент через сеть с потерями
+gera unified examples/unified_runtime_demo/scenario.json --summary
+
+# Локальная контрольная точка и продолжение с неё
+gera unified examples/unified_runtime_demo/scenario.json --ticks 40 --save /tmp/gera-save.json
+gera unified --load /tmp/gera-save.json --ticks 90 --summary
+
+# Трассировка, поколения ассетов, наблюдение за каталогом
+gera unified --trace instructions --trace-limit 50 --assets
+gera unified --watch examples/unified_runtime_demo --ticks 10
+
+# Пошаговая live-сессия (JSONL или короткие команды: step 5, resume 10, pause)
+gera live --commands examples/unified_runtime_demo/live.jsonl --break-event jumped
+
+# Запекание DAG, инспекция без перестроения, GPU-отсечение
+gera clusters bake --out /tmp/geometry.gpk
+gera clusters bake examples/hotreload_script_vg_demo/geometry.scene.json --out /tmp/scene-geometry.gpk
+gera clusters inspect examples/unified_runtime_demo/geometry.gpk
+gera clusters cull examples/unified_runtime_demo/geometry.gpk --backend gpu --out-png /tmp/geometry.png
+
+gera test examples/unified_runtime_demo/demo.test.json --json
+gera bench --unified
+gera schema-export --out-dir schemas
+```
+
+`gera clusters bake` принимает .gpk или сцену и сохраняет все исходные ассеты; ограничить запекание одним мешем можно параметром `--mesh`. `gera render` с виртуальной геометрией использует запечённый DAG, если открыт такой .gpk без сцены; старые меши по-прежнему преобразуются в DAG при загрузке.
+Схемы новых форматов: `schemas/unified.schema.json`, `schemas/unified-save.schema.json`, `schemas/live.schema.json`, `schemas/rollback.schema.json`, `schemas/cluster-dag.schema.json`.
+
+### Live-сессия
+Сессия начинается на паузе. `step` выполняет заданное число тиков и оставляет паузу; `resume` выполняет до заданного бюджета тиков. Точка останова по тику, событию, узлу скрипта или ошибке останавливает выполнение после соответствующего тика. Буфер трассировки ограничен.
+
+### Замеры (Release, Этап 14)
+- **144 теста зелёные** (+7 к Этапу 13), **0 предупреждений clippy**, **20 MCP-инструментов**, **0 пакетов Bevy**, **165 пакетов** в Cargo.lock (**0 новых внешних зависимостей**), release-бинарник **25.13 МБ** (26 347 080 байт). Демо examples/unified_runtime_demo/demo.test.json — **PASS (2/2 ассерта)**.
+
+GPU — llvmpipe (LLVM 19.1.7); время GPU включает передачу данных и обратное чтение.
+
+| Измерение (Release) | Результат |
+|---|---|
+| Единый тик, 3 сущности, без трассировки / effects / instructions | 68.15 / 65.51 / 70.69 мкс |
+| Сохранение / восстановление контрольной точки в памяти | 9.98 / 14.93 мкс |
+| Сервер и клиент, 130 тиков с потерями пакетов | 32.92 мс; 6 rollback, 24 пересимулированных тика, 0 рассинхронизаций |
+| Построение DAG сферы 16 384 треугольника (565 кластеров, 9 уровней) | 100.80 мс |
+| Открытие запечённого DAG из .gpk без перестроения | 0.103 мс (медиана) |
+| Асинхронная загрузка 128 страниц | 12.00 мс |
+| Отсечение 33 005 кластеров DAG, CPU / GPU | 3.663 / 3.032 мс |
+| Отсечение 100 000 синтетических кластеров, CPU / GPU | 4.937 / 4.613 мс |
+
+Двойной независимый запуск дал одинаковый SHA-256 `9d97254ecacda92df0d36fb32aec5b3f4b7a97402090075512a7ced907bec58a`.
+
+### Ограничения
+
+- Файловая контрольная точка сохраняет мир, генератор случайных чисел, скрипты и ассеты, но не состояние аудиодвижка (при загрузке аудио инициализируется заново). Полное аудио сохраняется только в контрольной точке в памяти.
+- Сетевой единый rollback реализован в GRB1 (RollbackServer / RollbackClient) и проверяется через симулированную сеть. Прежний протокол NetServer / NetClient остался для совместимости.
+- GPU-отсечение возвращает результат на CPU через readback; его косвенные аргументы пока не передаются напрямую в растеризацию Visibility Buffer. Пирамида Hi-Z строится на CPU. В CLI и MCP для проверки используются синтетические буферы глубины.
+- Автоматическое использование запечённого DAG существующим рендером поддерживается для .gpk с мешами; упакованная сцена внутри .gpk по-прежнему строится из описания сцены.
+
 ## Документация и исследования
 
 - `research/06-from-scratch-aaa-architecture.md` — выбор языка (Rust vs C23/Zig), архитектура `gera-ecs`, GPU-driven рендер, XPBD-физика и стриминг.
@@ -405,5 +479,6 @@ cargo run --release -p gera-cli -- bench --virtual-geometry
 - `research/13-phase11-anim-and-ui.md` — исследование SoA-скелетной анимации (ozz, ACL, LBS vs DQS, GPU compute) и AI-native UI (Taffy, Clay, egui, Xilem/Masonry, AccessKit).
 - `spec/01-architecture.md` — актуальная слоистая архитектура v0.2 (Zero-Bevy).
 - `research/14-phase12-nav-visbuffer-ddgi.md` — исследование навигации (Recast/heightfield, A* + funnel, ORCA/RVO2), Visibility Buffer (`R32Uint` PVP vs 64-bit atomics) и DDGI (Majercik 2019).
-- `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–14 с критериями готовности (DoD).
+- `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–15 с критериями готовности (DoD).
 - `research/15-phase13-hotreload-script-virtual-geometry.md` — исследование DAG кластерных LOD, детерминированных скриптовых ВМ и транзакционного hot-reload.
+- `research/16-phase14-unified-runtime-live-inspect-gpu-culling.md` — исследование единого детерминированного рантайма, live-инспекции, запекания DAG и GPU-отсечения кластеров.

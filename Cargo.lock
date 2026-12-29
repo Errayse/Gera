@@ -371,6 +371,7 @@ dependencies = [
  "gera-stream",
  "gera-test",
  "gera-ui",
+ "schemars",
  "serde",
  "serde_json",
 ]
@@ -544,6 +545,7 @@ name = "gera-script"
 version = "0.2.0"
 dependencies = [
  "gera-assets",
+ "gera-core",
  "gera-ecs",
  "gera-scene",
  "gera-schema",
@@ -591,6 +593,7 @@ dependencies = [
  "gera-sculta",
  "gera-ui",
  "png",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror",

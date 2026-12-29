@@ -4,6 +4,7 @@ mod native_runtime;
 pub mod registry;
 pub mod rng;
 pub mod types;
+pub mod unified;
 
 use std::collections::BTreeMap;
 
@@ -63,6 +64,8 @@ pub enum GeraError {
     DuplicateLightName(String),
     #[error("entity not found: {0}")]
     EntityNotFound(EntityId),
+    #[error("unified runtime: {0}")]
+    Unified(String),
 }
 
 /// Deterministic headless runtime powered natively by `gera-ecs` (zero Bevy dependencies).
@@ -239,5 +242,79 @@ impl GeraApp {
 
     pub fn entity_count(&self) -> usize {
         self.runtime.registry().len()
+    }
+}
+
+impl GeraApp {
+    /// Подключить расширение единого рантайма (например, скрипты gera-script).
+    pub fn attach_extension(
+        &mut self,
+        extension: Box<dyn unified::AppExtension>,
+    ) -> Result<(), GeraError> {
+        self.runtime.attach_extension(extension)
+    }
+
+    /// Прочитать подключённое расширение указанного типа.
+    pub fn extension<T: 'static>(&self) -> Option<&T> {
+        let e = self.runtime.extension()?;
+        (e.as_any()).downcast_ref::<T>()
+    }
+
+    /// Изменить подключённое расширение указанного типа.
+    pub fn extension_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        let e = self.runtime.extension_mut()?;
+        e.as_any_mut().downcast_mut::<T>()
+    }
+
+    /// Восстановить контрольную точку, сохранив hot-reload, поставленные в очередь позже.
+    pub fn restore_for_resimulation(&mut self, cp: &WorldCheckpoint) -> Result<(), GeraError> {
+        let later = self.runtime.extension().and_then(|e| e.timeline());
+        self.runtime.restore_checkpoint(cp)?;
+        let tick = self.clock().tick;
+        if let Some(later) = later
+            && let Some(e) = self.runtime.extension_mut()
+        {
+            e.carry_timeline(later, tick)?;
+        }
+        Ok(())
+    }
+
+    /// Получить изменения ассетов единого рантайма для заданного тика.
+    pub fn extension_changes(&self, tick: u64) -> Result<Vec<serde_json::Value>, GeraError> {
+        match self.runtime.extension() {
+            Some(e) => e.changes_for_tick(tick),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Принять изменения ассетов из сети.
+    pub fn apply_extension_changes(
+        &mut self,
+        tick: u64,
+        changes: &[serde_json::Value],
+    ) -> Result<(), GeraError> {
+        let e = self
+            .runtime
+            .extension_mut()
+            .ok_or_else(|| GeraError::Unified("к GeraApp не подключено расширение".into()))?;
+        e.apply_changes(tick, changes)
+    }
+
+    /// Полные данные всех сущностей в порядке их идентификаторов.
+    pub fn entity_states(&self) -> Vec<EntityCheckpoint> {
+        self.runtime.all_entities()
+    }
+
+    /// Детерминированный хэш мира, скриптов и версий ассетов.
+    pub fn unified_state_hash(&self) -> u64 {
+        let mut h = unified::StateHasher::default();
+        h.bytes(b"gera-unified-v1");
+        h.json(&self.snapshot());
+        h.json(self.emitted_events());
+        h.json(self.active_inputs());
+        if let Some(e) = self.runtime.extension() {
+            h.json(&e.checkpoint().checksum());
+        }
+        h.0
     }
 }

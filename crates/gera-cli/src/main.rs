@@ -1,6 +1,8 @@
 mod bench;
 mod bench13;
+mod bench14;
 mod phase13;
+mod phase14;
 mod spec_docs;
 
 use std::fs;
@@ -287,6 +289,15 @@ enum Command {
     Script(phase13::ScriptArgs),
     /// Запустить детерминированный hot-reload сцен, UI, скриптов и .gpk-оверлеев
     Reload(phase13::ReloadArgs),
+    /// Единая симуляция: скрипты, XPBD-физика, hot-reload, checkpoint и сетевой rollback
+    Unified(phase14::UnifiedCli),
+    /// Интерактивная live-инспекция и пошаговое выполнение через JSONL
+    Live(phase14::LiveCli),
+    /// Запекание DAG кластеров в .gpk, потоковая загрузка и GPU/CPU-отсечение
+    Clusters {
+        #[command(subcommand)]
+        command: phase14::ClustersCli,
+    },
     /// Run the AI-native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
     Mcp,
     /// Export Draft 2020-12 JSON Schemas (project, scene, test) to a directory
@@ -329,6 +340,9 @@ enum Command {
         /// Только бенчмарк виртуальной геометрии (section virtual_geometry)
         #[arg(long)]
         virtual_geometry: bool,
+        /// Только бенчмарк единого рантайма и запечённых кластеров (section unified)
+        #[arg(long)]
+        unified: bool,
     },
 }
 
@@ -495,6 +509,9 @@ fn main() -> ExitCode {
         Command::Mcp => run_mcp_cmd(),
         Command::Script(a) => phase13::run_script(a),
         Command::Reload(a) => phase13::run_reload(a),
+        Command::Unified(a) => phase14::run_unified_cmd(a),
+        Command::Live(a) => phase14::run_live(a),
+        Command::Clusters { command } => phase14::run_clusters(command),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
         Command::Nav {
             gpk,
@@ -529,8 +546,11 @@ fn main() -> ExitCode {
             script,
             hot_reload,
             virtual_geometry,
+            unified,
         } => {
-            if script {
+            if unified {
+                run_bench13(crate::bench14::run())
+            } else if script {
                 run_bench13(crate::bench13::run_script_bench())
             } else if hot_reload {
                 run_bench13(crate::bench13::run_reload_bench())
@@ -1170,11 +1190,32 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
     }
 
     let entries = [
-        ("project.schema.json", serde_json::to_string_pretty(&project_json_schema())),
-        ("scene.schema.json", serde_json::to_string_pretty(&scene_json_schema())),
-        ("test.schema.json", serde_json::to_string_pretty(&test_json_schema())),
-        ("script.schema.json", serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::script())),
-        ("reload.schema.json", serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::reload())),
+        (
+            "project.schema.json",
+            serde_json::to_string_pretty(&project_json_schema()),
+        ),
+        (
+            "scene.schema.json",
+            serde_json::to_string_pretty(&scene_json_schema()),
+        ),
+        (
+            "test.schema.json",
+            serde_json::to_string_pretty(&test_json_schema()),
+        ),
+        (
+            "script.schema.json",
+            serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::script()),
+        ),
+        (
+            "reload.schema.json",
+            serde_json::to_string_pretty(&gera_script::spec::ScriptSchema::reload()),
+        ),
+
+        ("unified.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::unified::UnifiedScenario>())),
+        ("unified-save.schema.json", serde_json::to_string_pretty(&phase14::save_schema())),
+        ("live.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::live::LiveArgs>())),
+        ("rollback.schema.json", serde_json::to_string_pretty(&phase14::rollback_schema())),
+        ("cluster-dag.schema.json", serde_json::to_string_pretty(&phase14::cluster_dag_schema())),
     ];
 
     for (filename, schema) in entries {
@@ -1193,7 +1234,7 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         }
     }
 
-    println!("Exported 5 JSON schemas to {}", out_dir.display());
+    println!("Exported 10 JSON schemas to {}", out_dir.display());
     ExitCode::SUCCESS
 }
 
@@ -1250,10 +1291,20 @@ fn run_bench_cmd(
         return print_json(&report);
     }
     let report = bench::run_benchmark(entities, ticks);
-    match serde_json::to_string_pretty(&report) {
+    let mut value = serde_json::to_value(&report).unwrap_or(serde_json::Value::Null);
+    let unified = crate::bench14::run();
+    let failed = unified.get("error").is_some();
+    if let Some(o) = value.as_object_mut() {
+        o.insert("unified".to_owned(), unified);
+    }
+    match serde_json::to_string_pretty(&value) {
         Ok(json) => {
             println!("{json}");
-            ExitCode::SUCCESS
+            if failed {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(err) => {
             eprintln!("failed to serialize benchmark report: {err}");

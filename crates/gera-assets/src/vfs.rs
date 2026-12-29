@@ -19,18 +19,19 @@ pub enum AssetOrigin {
     Overlay { label: String },
 }
 
+#[derive(Clone)]
 struct Mount {
     label: String,
     priority: i32,
     order: usize,
-    archive: GpkArchive,
+    archive: std::sync::Arc<GpkArchive>,
 }
 
 /// Virtual file system mounting several `".gpk`" archives with priorities.
 ///
 /// Resolution order: loose directory (if mounted and the file exists) first, then archives by
 /// descending priority; equal priorities prefer the most recently mounted archive.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct AssetVfs {
     mounts: Vec<Mount>,
     loose_dir: Option<PathBuf>,
@@ -91,7 +92,7 @@ impl AssetVfs {
             label: label.into(),
             priority,
             order,
-            archive,
+            archive: std::sync::Arc::new(archive),
         });
     }
 
@@ -227,7 +228,7 @@ impl AssetVfs {
         self.ordered_mounts()
             .into_iter()
             .find(|m| m.archive.contains(name))
-            .map(|m| &m.archive)
+            .map(|m| m.archive.as_ref())
     }
 
     /// Zero-copy mesh view from the highest-priority archive containing `name`.

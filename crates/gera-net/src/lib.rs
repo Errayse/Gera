@@ -1,6 +1,7 @@
 pub mod bitpack;
 pub mod client;
 pub mod interest;
+pub mod rollback;
 pub mod server;
 pub mod sim;
 pub mod transport;

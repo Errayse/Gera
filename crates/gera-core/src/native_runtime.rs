@@ -17,6 +17,8 @@ use crate::types::{
 };
 use crate::{GeraConfig, GeraError};
 
+mod unified;
+
 static EMPTY_INPUTS: BTreeMap<String, InputEvent> = BTreeMap::new();
 static EMPTY_REGISTRY: LazyLock<SemanticRegistry> = LazyLock::new(SemanticRegistry::default);
 
@@ -230,42 +232,7 @@ impl NativeEcsRuntime {
     }
 
     fn spawn_entity_with_id(&mut self, id: EntityId, spawn: EntitySpawn) {
-        let world_aabb = spawn.local_aabb.transformed(&spawn.transform);
-        let comp_keys: Vec<String> = spawn.components.keys().cloned().collect();
-
-        let meta = GeraEntityMeta {
-            id,
-            name: spawn.name.clone(),
-            tags: spawn.tags.clone(),
-            transform3d: spawn.transform,
-            local_aabb: spawn.local_aabb,
-            world_aabb,
-            mesh: spawn.mesh,
-            material: spawn.material,
-            components: spawn.components,
-        };
-        let kin = GeraKinematics {
-            velocity: spawn.velocity,
-            dynamic: spawn.dynamic,
-            gravity_scale: spawn.gravity_scale,
-        };
-
-        let ecs_entity = self.world.spawn();
-        self.world.insert(ecs_entity, meta);
-        self.world.insert(ecs_entity, kin);
-
-        if let Some(map) = self.world.get_resource_mut::<EntityMapRes>() {
-            map.gera_to_ecs.insert(id, ecs_entity);
-        }
-        if let Some(reg) = self.world.get_resource_mut::<RegistryRes>() {
-            reg.0.register(
-                id,
-                spawn.name,
-                &spawn.tags,
-                comp_keys,
-                spawn.transform.position,
-            );
-        }
+        spawn_world_entity(&mut self.world, id, spawn);
     }
 
     pub(crate) fn despawn_entity(&mut self, id: EntityId) -> Result<(), GeraError> {
@@ -457,6 +424,12 @@ impl NativeEcsRuntime {
 
     pub(crate) fn step_tick(&mut self) {
         let _ = self.schedule.run(&mut self.world);
+        if let Some(reset) = self.world.remove_resource::<unified::PendingReset>() {
+            self.rng = WorldRng::new(reset.seed);
+        }
+        if let Some(g) = self.world.remove_resource::<unified::PendingGravity>() {
+            self.config.gravity = g.0;
+        }
         if let Some(clock) = self.world.get_resource::<ClockRes>() {
             self.cached_clock = clock.0;
         }
@@ -620,10 +593,13 @@ impl NativeEcsRuntime {
             emitted_events,
             audio,
             audio_scene,
+            extension: self.extension_checkpoint(),
+            xpbd_contacts: self.unified_contacts(),
         }
     }
 
     pub(crate) fn restore_checkpoint(&mut self, cp: &WorldCheckpoint) -> Result<(), GeraError> {
+        self.restore_extension(cp)?;
         self.world.clear_entities();
 
         if let Some(map) = self.world.get_resource_mut::<EntityMapRes>() {
@@ -672,6 +648,12 @@ impl NativeEcsRuntime {
         self.config = cp.config;
         self.rng = cp.rng.clone();
         self.cached_clock = cp.clock;
+
+        if let Some(phys) = self.world.get_resource_mut::<PhysicsRes>()
+            && cp.extension.is_some()
+        {
+            phys.contacts = cp.xpbd_contacts.clone().unwrap_or_default();
+        }
 
         for ent in &cp.entities {
             self.spawn_entity_with_id(
@@ -984,6 +966,11 @@ fn execute_mechanics(world: &mut World) {
 }
 
 fn integrate_kinematics(world: &mut World) {
+    unified::run_before_physics(world);
+    if unified::uses_xpbd(world) {
+        unified::step_physics(world);
+        return;
+    }
     let dt = world
         .get_resource::<ClockRes>()
         .map(|c| c.0.dt_secs)
@@ -1263,9 +1250,54 @@ fn sync_physics_world_and_contacts(world: &mut World) {
 }
 
 fn pre_mechanics_physics_sync(world: &mut World) {
-    sync_physics_world_and_contacts(world);
+    // В едином режиме скрипты видят контакты предыдущего физического шага.
+    if !unified::uses_xpbd(world) {
+        sync_physics_world_and_contacts(world);
+    }
 }
 
 fn post_step_physics_sync(world: &mut World) {
-    sync_physics_world_and_contacts(world);
+    if !unified::uses_xpbd(world) {
+        sync_physics_world_and_contacts(world);
+    }
+    unified::run_after_physics(world);
+}
+
+fn spawn_world_entity(world: &mut World, id: EntityId, spawn: EntitySpawn) {
+    let world_aabb = spawn.local_aabb.transformed(&spawn.transform);
+    let comp_keys: Vec<String> = spawn.components.keys().cloned().collect();
+
+    let meta = GeraEntityMeta {
+        id,
+        name: spawn.name.clone(),
+        tags: spawn.tags.clone(),
+        transform3d: spawn.transform,
+        local_aabb: spawn.local_aabb,
+        world_aabb,
+        mesh: spawn.mesh,
+        material: spawn.material,
+        components: spawn.components,
+    };
+    let kin = GeraKinematics {
+        velocity: spawn.velocity,
+        dynamic: spawn.dynamic,
+        gravity_scale: spawn.gravity_scale,
+    };
+
+    let ecs_entity = world.spawn();
+    world.insert(ecs_entity, meta);
+    world.insert(ecs_entity, kin);
+
+    if let Some(map) = world.get_resource_mut::<EntityMapRes>() {
+        map.gera_to_ecs.insert(id, ecs_entity);
+    }
+    if let Some(reg) = world.get_resource_mut::<RegistryRes>() {
+        reg.0.register(
+            id,
+            spawn.name,
+            &spawn.tags,
+            comp_keys,
+            spawn.transform.position,
+        );
+    }
 }

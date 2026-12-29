@@ -100,6 +100,8 @@ pub struct BodySoA {
     pub masks: Vec<u32>,
     pub user_ids: Vec<u64>,
     pub world_aabbs: Vec<Aabb>,
+    /// Per-body gravity multiplier; missing entries mean 1.0.
+    pub gravity_scales: Vec<f32>,
 }
 
 impl BodySoA {
@@ -129,6 +131,7 @@ impl BodySoA {
         self.masks.clear();
         self.user_ids.clear();
         self.world_aabbs.clear();
+        self.gravity_scales.clear();
     }
 
     pub fn push(&mut self, desc: BodyDesc) -> BodyHandle {
@@ -334,10 +337,95 @@ impl PhysicsWorld {
         update_world_aabbs_parallel(&mut self.bodies, pool);
     }
 
+    /// Detect resting contacts within a small tolerance without changing the world.
+    /// Pairs moving apart faster than 0.5 m/s are not reported as resting.
+    pub fn resting_contacts(&self, tolerance: f32) -> Vec<ContactEvent> {
+        let b = &self.bodies;
+        let tol = tolerance.clamp(0.0, 0.1);
+        let expand = |s: ColliderShape| match s {
+            ColliderShape::Sphere { radius } => ColliderShape::Sphere {
+                radius: radius.abs() + tol,
+            },
+            ColliderShape::Aabb { half_extents } => ColliderShape::Aabb {
+                half_extents: half_extents.abs() + Vec3::splat(tol),
+            },
+            ColliderShape::Obb { half_extents } => ColliderShape::Obb {
+                half_extents: half_extents.abs() + Vec3::splat(tol),
+            },
+            ColliderShape::Capsule {
+                radius,
+                half_height,
+            } => ColliderShape::Capsule {
+                radius: radius.abs() + tol,
+                half_height,
+            },
+        };
+        let shapes: Vec<_> = b.shapes.iter().copied().map(expand).collect();
+        let aabbs: Vec<_> = (0..b.len())
+            .map(|i| compute_world_aabb(shapes[i], b.positions[i], b.rotations[i]))
+            .collect();
+        let pairs = find_candidate_pairs(
+            self.config.broadphase,
+            &aabbs,
+            &b.body_types,
+            &b.layers,
+            &b.masks,
+        );
+        let mut out = Vec::new();
+        for (a, c) in pairs {
+            let (i, j) = (a as usize, c as usize);
+            if let Some((normal, depth, point)) = collide_shapes(
+                shapes[i],
+                b.positions[i],
+                b.rotations[i],
+                shapes[j],
+                b.positions[j],
+                b.rotations[j],
+            ) {
+                let separating = (b.linear_velocities[j] - b.linear_velocities[i]).dot(normal);
+                if separating > 0.5 {
+                    continue;
+                }
+                out.push(ContactEvent {
+                    body_a: BodyHandle(a),
+                    body_b: BodyHandle(c),
+                    user_id_a: b.user_ids[i],
+                    user_id_b: b.user_ids[j],
+                    normal,
+                    penetration: (depth - 2.0 * tol).max(0.0),
+                    point,
+                    is_sensor: b.is_sensors[i] || b.is_sensors[j],
+                });
+            }
+        }
+        out
+    }
+
     /// Run contact detection only (without modifying body positions/velocities).
     pub fn detect_contacts(&mut self, pool: &JobPool) -> &[ContactEvent] {
         detect_contacts_only(&mut self.bodies, &self.config, pool, &mut self.contacts);
         &self.contacts
+    }
+
+    /// Lock all rotational degrees of freedom of a body (character-like body).
+    pub fn lock_rotation(&mut self, handle: BodyHandle) {
+        let i = handle.0 as usize;
+        if i < self.bodies.len() {
+            self.bodies.inv_inertias_local[i] = Vec3::ZERO;
+            self.bodies.angular_velocities[i] = Vec3::ZERO;
+        }
+    }
+
+    /// Set per-body gravity multiplier.
+    pub fn set_gravity_scale(&mut self, handle: BodyHandle, scale: f32) {
+        let i = handle.0 as usize;
+        if i >= self.bodies.len() {
+            return;
+        }
+        if self.bodies.gravity_scales.len() <= i {
+            self.bodies.gravity_scales.resize(self.bodies.len(), 1.0);
+        }
+        self.bodies.gravity_scales[i] = scale;
     }
 
     /// Advance the XPBD physics simulation by `dt` seconds using `pool`.

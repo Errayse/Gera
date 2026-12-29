@@ -572,6 +572,98 @@
           ]
         },
         {
+          "description": "Единая симуляция со скриптами и физикой воспроизводится после сетевого rollback.",
+          "type": "object",
+          "properties": {
+            "expected_reloads": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "expected_state_hash": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "unified_rollback_deterministic"
+            },
+            "min_rollbacks": {
+              "type": "integer",
+              "format": "uint64",
+              "default": 0,
+              "minimum": 0
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Запечённый DAG загружается без перестроения, а GPU не удаляет видимые кластеры.",
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "backend": {
+              "description": "auto, gpu или cpu.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "expected_build_hash": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "cluster_culling_conservative"
+            },
+            "min_visible": {
+              "type": "integer",
+              "format": "uint",
+              "default": 0,
+              "minimum": 0
+            },
+            "pack": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.",
           "type": "object",
           "properties": {

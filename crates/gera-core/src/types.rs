@@ -325,6 +325,10 @@ pub struct WorldCheckpoint {
     /// Audio engine state (voices, buses, event log, rendered PCM).
     pub audio: Option<gera_audio::AudioEngine>,
     pub audio_scene: Option<gera_schema::AudioSpec>,
+    /// Снимок подключённого расширения (скрипты и версии ассетов).
+    pub extension: Option<crate::unified::ExtensionCheckpoint>,
+    /// Контакты единого рантайма.
+    pub xpbd_contacts: Option<Vec<ContactRecord>>,
 }
 
 /// Physics contact record detected by `gera-physics` for a pair of entities.

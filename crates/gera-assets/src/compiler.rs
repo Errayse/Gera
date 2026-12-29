@@ -208,6 +208,46 @@ impl GpkBuilder {
         });
     }
 
+    /// Recreate a builder containing every asset of an existing archive.
+    pub fn from_archive(archive: &crate::archive::GpkArchive) -> Result<Self, AssetError> {
+        let m = archive.manifest();
+        let mut out = Self::new();
+        for a in &m.assets {
+            if a.kind == AssetKind::Mesh {
+                let v = archive
+                    .mesh_view(a.name.as_str())
+                    .ok_or_else(|| AssetError::Corrupt(format!("нет меша '{}'", a.name)))?;
+                out.add_mesh(
+                    a.name.clone(),
+                    BakedMesh {
+                        vertices: v.vertices.to_vec(),
+                        indices: v.indices.to_vec(),
+                        meshlets: v.meshlets.to_vec(),
+                        meshlet_vertices: v.meshlet_vertices.to_vec(),
+                        meshlet_triangles: v.meshlet_triangles.to_vec(),
+                        bounding_sphere: v.bounding_sphere,
+                    },
+                    a.source.clone(),
+                    a.materials.clone(),
+                )?;
+            } else {
+                let raw = archive
+                    .raw(crate::archive::AssetRef::Name(&a.name))
+                    .ok_or_else(|| AssetError::Corrupt(format!("нет ассета '{}'", a.name)))?;
+                out.push(PendingAsset {
+                    name: a.name.clone(),
+                    kind: a.kind,
+                    source: a.source.clone(),
+                    materials: a.materials.clone(),
+                    payload: Payload::Raw(raw.to_vec()),
+                })?;
+            }
+        }
+        out.scene = Some(m.scene.clone());
+        out.dependencies = m.dependencies.clone();
+        Ok(out)
+    }
+
     /// Set scene metadata stored in the manifest.
     pub fn set_scene(&mut self, scene: ManifestScene) {
         self.scene = Some(scene);

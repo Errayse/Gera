@@ -10,6 +10,7 @@
 //! - Pure-Rust image quality metrics (PSNR, 8x8 luminance SSIM, MAE, RMSE).
 //! - 100% hardware Vulkan and Mesa Lavapipe CPU Vulkan parity.
 
+pub mod cluster_cull;
 pub mod csm;
 pub mod ddgi;
 pub mod error;

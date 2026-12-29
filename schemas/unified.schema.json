@@ -1,0 +1,226 @@
+{
+  "$defs": {
+    "ReloadPolicy": {
+      "description": "Политика переноса состояния при hot-reload.",
+      "oneOf": [
+        {
+          "const": "preserve",
+          "description": "Сохранить изменённые симуляцией значения; применить только изменённые автором поля.",
+          "type": "string"
+        },
+        {
+          "const": "reset",
+          "description": "Сбросить симуляцию к новым данным ассетов (как при холодном старте).",
+          "type": "string"
+        }
+      ]
+    },
+    "ScenarioChange": {
+      "additionalProperties": false,
+      "description": "Начальный ассет или изменение.",
+      "properties": {
+        "action": {
+          "default": "set",
+          "description": "set, delete, reset или remove_overlay.",
+          "type": "string"
+        },
+        "file": {
+          "description": "Путь к файлу относительно базового каталога сценария.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "json": {
+          "description": "Встроенное JSON-содержимое."
+        },
+        "kind": {
+          "description": "scene, ui, script, raw или gpk. Если не задано, определяется по имени.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "additionalProperties": true,
+          "description": "Собрать .gpk-оверлей из встроенных ассетов: имя внутри архива -> JSON.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ScheduledReload": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ScenarioChange"
+          },
+          "type": "array"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "order": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "UnifiedInput": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "axis": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "client_id": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pressed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "action"
+      ],
+      "type": "object"
+    },
+    "UnifiedOptions": {
+      "additionalProperties": false,
+      "description": "Настройки подключения скриптов к GeraApp.",
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ReloadPolicy",
+          "default": "preserve"
+        },
+        "scene": {
+          "default": "scene.json",
+          "type": "string"
+        },
+        "scripts": {
+          "default": [],
+          "description": "Пустой список — автоматически использовать все *.script.json.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "xpbd": {
+          "default": true,
+          "description": "Использовать XPBD-физику с разрешением столкновений.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Декларативный сценарий единого рантайма.",
+  "properties": {
+    "fixed_hz": {
+      "default": 60,
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "items": {
+        "$ref": "#/$defs/ScenarioChange"
+      },
+      "type": "array"
+    },
+    "inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/UnifiedInput"
+      },
+      "type": "array"
+    },
+    "network_latency": {
+      "default": 3,
+      "description": "Задержка доставки подтверждённых вводов клиенту, тики.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reloads": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScheduledReload"
+      },
+      "type": "array"
+    },
+    "runtime": {
+      "$ref": "#/$defs/UnifiedOptions",
+      "default": {
+        "policy": "preserve",
+        "scene": "scene.json",
+        "scripts": [],
+        "xpbd": true
+      }
+    },
+    "seed": {
+      "default": 0,
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ticks": {
+      "default": 90,
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "initial"
+  ],
+  "title": "UnifiedScenario",
+  "type": "object"
+}

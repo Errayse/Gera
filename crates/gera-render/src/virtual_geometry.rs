@@ -1427,6 +1427,10 @@ impl LodView {
         }
     }
 
+    pub(crate) fn validate_for_culling(&self) -> Result<(), RenderError> {
+        self.validate()
+    }
+
     fn validate(&self) -> Result<(), RenderError> {
         let finite = self
             .camera_position
@@ -2172,3 +2176,7 @@ pub fn demo_from_dag(
     }];
     VirtualGeometryScene::new(vec![dag], instances, materials, lights, stream)
 }
+
+pub mod baked;
+
+pub mod async_stream;

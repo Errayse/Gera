@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "JSON-полезная нагрузка после 4-байтовой сигнатуры GRB1",
+  "properties": {
+    "frames": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_changes": {
+            "items": {},
+            "type": "array"
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "axis": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "client_id": {
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "pressed": {
+                  "type": "boolean"
+                },
+                "tick": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "tick",
+                "action",
+                "pressed"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "state_hash": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tick": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tick",
+          "inputs",
+          "state_hash"
+        ],
+        "type": "object"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    }
+  },
+  "required": [
+    "frames"
+  ],
+  "title": "Gera rollback packet",
+  "type": "object"
+}

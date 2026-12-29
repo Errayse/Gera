@@ -195,6 +195,7 @@ pub(crate) struct ReloadManager {
     last_tick: Option<u64>,
     journal: Vec<ReloadRecord>,
     watches: BTreeMap<String, Watch>,
+    recorded: Option<Arc<Vec<Arc<ReloadTransaction>>>>,
 }
 
 pub(crate) enum HotLookup<'a> {
@@ -473,6 +474,9 @@ impl AssetVfs {
         }
         self.reload.sequence += 1;
         let sequence = self.reload.sequence;
+        if let Some(rec) = &mut self.reload.recorded {
+            Arc::make_mut(rec).push(Arc::new(tx.clone()));
+        }
         self.reload.queue.push(Queued { tx, sequence });
         Ok(sequence)
     }
@@ -810,5 +814,232 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, AssetError> {
             path: path.to_path_buf(),
             source,
         }),
+    }
+}
+
+/// Сериализуемое представление операции hot-reload для сохранения контрольной точки на диск.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SavedReloadChange {
+    Set {
+        name: String,
+        kind: ReloadKind,
+        bytes: Vec<u8>,
+    },
+    Delete {
+        name: String,
+    },
+    Reset {
+        name: String,
+    },
+    SetOverlay {
+        label: String,
+        bytes: Vec<u8>,
+    },
+    RemoveOverlay {
+        label: String,
+    },
+}
+
+impl From<&ReloadChange> for SavedReloadChange {
+    fn from(c: &ReloadChange) -> Self {
+        match c {
+            ReloadChange::Set { name, kind, bytes } => Self::Set {
+                name: name.clone(),
+                kind: *kind,
+                bytes: bytes.clone(),
+            },
+            ReloadChange::Delete { name } => Self::Delete { name: name.clone() },
+            ReloadChange::Reset { name } => Self::Reset { name: name.clone() },
+            ReloadChange::SetOverlay { label, bytes } => Self::SetOverlay {
+                label: label.clone(),
+                bytes: bytes.clone(),
+            },
+            ReloadChange::RemoveOverlay { label } => Self::RemoveOverlay {
+                label: label.clone(),
+            },
+        }
+    }
+}
+
+impl From<SavedReloadChange> for ReloadChange {
+    fn from(c: SavedReloadChange) -> Self {
+        match c {
+            SavedReloadChange::Set { name, kind, bytes } => Self::Set { name, kind, bytes },
+            SavedReloadChange::Delete { name } => Self::Delete { name },
+            SavedReloadChange::Reset { name } => Self::Reset { name },
+            SavedReloadChange::SetOverlay { label, bytes } => Self::SetOverlay { label, bytes },
+            SavedReloadChange::RemoveOverlay { label } => Self::RemoveOverlay { label },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedReloadTransaction {
+    pub tick: u64,
+    pub order: u64,
+    pub label: String,
+    pub expected_generations: BTreeMap<String, u64>,
+    pub changes: Vec<SavedReloadChange>,
+}
+
+impl From<&ReloadTransaction> for SavedReloadTransaction {
+    fn from(t: &ReloadTransaction) -> Self {
+        Self {
+            tick: t.tick,
+            order: t.order,
+            label: t.label.clone(),
+            expected_generations: t.expected_generations.clone(),
+            changes: t.changes.iter().map(SavedReloadChange::from).collect(),
+        }
+    }
+}
+impl From<SavedReloadTransaction> for ReloadTransaction {
+    fn from(t: SavedReloadTransaction) -> Self {
+        Self {
+            tick: t.tick,
+            order: t.order,
+            label: t.label,
+            expected_generations: t.expected_generations,
+            changes: t.changes.into_iter().map(ReloadChange::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedAsset {
+    pub name: String,
+    pub kind: ReloadKind,
+    pub bytes: Option<Vec<u8>>,
+    pub generation: u64,
+    pub tick: u64,
+}
+
+/// Полное сохраняемое содержимое VFS. Текущие ассеты становятся новой базой.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedVfs {
+    pub generation: u64,
+    pub assets: Vec<SavedAsset>,
+    pub pending: Vec<SavedReloadTransaction>,
+    pub journal: Vec<ReloadRecord>,
+    pub last_tick: Option<u64>,
+}
+
+impl AssetVfs {
+    /// Запоминать все поставленные в очередь транзакции (для сетевого rollback).
+    pub fn enable_reload_recording(&mut self) {
+        if self.reload.recorded.is_none() {
+            self.reload.recorded = Some(Arc::new(Vec::new()));
+        }
+    }
+
+    /// Записанные транзакции в порядке постановки в очередь.
+    pub fn recorded_reloads(&self) -> Vec<Arc<ReloadTransaction>> {
+        self.reload
+            .recorded
+            .as_ref()
+            .map(|r| r.as_ref().clone())
+            .unwrap_or_default()
+    }
+
+    pub fn recorded_reload_count(&self) -> usize {
+        self.reload.recorded.as_ref().map_or(0, |r| r.len())
+    }
+
+    /// Перенести транзакции из более поздней линии времени, которых нет в текущем снимке.
+    pub fn carry_later_reloads(
+        &mut self,
+        later: &[Arc<ReloadTransaction>],
+        current_tick: u64,
+    ) -> Result<usize, AssetError> {
+        let have = self.recorded_reload_count();
+        let mut count = 0;
+        for tx in later.iter().skip(have) {
+            let mut t = (**tx).clone();
+            if t.tick < current_tick {
+                return Err(reload_err(format!(
+                    "транзакция '{}' относится к уже прошедшему тику {}",
+                    t.label, t.tick
+                )));
+            }
+            t.tick = t.tick.max(current_tick);
+            self.queue_transaction(t)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    /// Сохранить текущее содержимое, поколения, журнал и ожидающие транзакции.
+    pub fn save_state(&self) -> Result<SavedVfs, AssetError> {
+        let mut assets = Vec::new();
+        if let Some(h) = &self.reload.state {
+            for (name, versions) in &h.history {
+                if let Some(v) = versions.last() {
+                    assets.push(SavedAsset {
+                        name: name.clone(),
+                        kind: v.kind,
+                        bytes: v.bytes.as_ref().map(|b| b.as_ref().clone()),
+                        generation: v.generation,
+                        tick: v.tick,
+                    });
+                }
+            }
+        }
+        let mut pending: Vec<&Queued> = self.reload.queue.iter().collect();
+        pending.sort_by_key(|q| q.sequence);
+        Ok(SavedVfs {
+            generation: self.generation(),
+            assets,
+            pending: pending
+                .into_iter()
+                .map(|q| SavedReloadTransaction::from(&q.tx))
+                .collect(),
+            journal: self.reload.journal.clone(),
+            last_tick: self.reload.last_tick,
+        })
+    }
+
+    /// Восстановить VFS из сохранённого состояния.
+    pub fn restore_state(saved: &SavedVfs) -> Result<Self, AssetError> {
+        let mut vfs = AssetVfs::new();
+        vfs.enable_hot_reload()?;
+        let mut h = HotState {
+            generation: saved.generation,
+            ..HotState::default()
+        };
+        for a in &saved.assets {
+            if !valid_asset_name(&a.name) {
+                return Err(reload_err(format!("недопустимое имя ассета '{}'", a.name)));
+            }
+            let bytes = a.bytes.as_ref().map(|b| Arc::new(b.clone()));
+            h.revision += 1;
+            h.overrides.insert(
+                a.name.clone(),
+                Override {
+                    bytes: bytes.clone(),
+                    kind: a.kind,
+                    revision: h.revision,
+                },
+            );
+            let sha256 = a.bytes.as_ref().map(|b| sha256_hex(b));
+            h.history.insert(
+                a.name.clone(),
+                vec![AssetVersion {
+                    generation: a.generation,
+                    tick: a.tick,
+                    kind: a.kind,
+                    sha256,
+                    bytes,
+                }],
+            );
+        }
+        vfs.reload.state = Some(h);
+        vfs.reload.journal = saved.journal.clone();
+        for t in &saved.pending {
+            vfs.queue_transaction(ReloadTransaction::from(t.clone()))?;
+        }
+        vfs.reload.last_tick = saved.last_tick;
+        vfs.enable_reload_recording();
+        Ok(vfs)
     }
 }

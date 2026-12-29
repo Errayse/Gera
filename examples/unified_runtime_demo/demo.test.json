@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1",
+  "name": "unified_runtime_demo_test",
+  "scene": "scene.json",
+  "seed": 42,
+  "fixed_hz": 60,
+  "ticks": 10,
+  "asserts": [
+    {
+      "kind": "unified_rollback_deterministic",
+      "scenario": "examples/unified_runtime_demo/scenario.json",
+      "min_rollbacks": 1,
+      "expected_reloads": 1
+    },
+    {
+      "kind": "cluster_culling_conservative",
+      "pack": "examples/unified_runtime_demo/geometry.gpk",
+      "asset": "geometry:clusters",
+      "backend": "auto",
+      "min_visible": 1
+    }
+  ]
+}

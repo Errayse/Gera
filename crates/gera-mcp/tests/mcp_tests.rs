@@ -48,7 +48,7 @@ fn end_to_end_mcp_protocol_and_all_tools() {
         json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}),
     );
     let tool_arr = tools["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tool_arr.len(), 15);
+    assert_eq!(tool_arr.len(), 20);
 
     // 5. gera_load_scene (inline JSON)
     let scene_json = r#"{

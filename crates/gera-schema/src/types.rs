@@ -832,6 +832,31 @@ pub enum TestAssertSpec {
         #[serde(default)]
         render: bool,
     },
+    /// Единая симуляция со скриптами и физикой воспроизводится после сетевого rollback.
+    UnifiedRollbackDeterministic {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        expected_state_hash: Option<String>,
+        #[serde(default)]
+        min_rollbacks: u64,
+        #[serde(default)]
+        expected_reloads: Option<usize>,
+    },
+    /// Запечённый DAG загружается без перестроения, а GPU не удаляет видимые кластеры.
+    ClusterCullingConservative {
+        #[serde(default)]
+        pack: Option<String>,
+        #[serde(default)]
+        asset: Option<String>,
+        /// auto, gpu или cpu.
+        #[serde(default)]
+        backend: Option<String>,
+        #[serde(default)]
+        expected_build_hash: Option<String>,
+        #[serde(default)]
+        min_visible: usize,
+    },
     /// Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.
     ImageMatchesReference {
         reference_png: String,

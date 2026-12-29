@@ -12,6 +12,7 @@ name = "gera"
 path = "src/main.rs"
 
 [dependencies]
+schemars.workspace = true
 clap.workspace = true
 gera-core = { path = "../gera-core" }
 gera-ecs = { path = "../gera-ecs" }

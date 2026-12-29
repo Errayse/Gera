@@ -9,3 +9,6 @@ pub use runtime::{HotRuntime, ReloadPolicy, RuntimeBindings, RuntimeSnapshot};
 pub use scenario::ReloadScenario;
 pub use spec::*;
 pub use vm::*;
+
+pub mod app;
+pub mod trace;

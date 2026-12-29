@@ -1,0 +1,496 @@
+{
+  "$defs": {
+    "Breakpoint": {
+      "additionalProperties": false,
+      "description": "Остановка на границе тика.",
+      "properties": {
+        "event": {
+          "default": null,
+          "description": "Остановиться после тика, в котором скрипт отправил событие.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "default": null,
+          "description": "Остановиться после тика, в котором выполнялся узел скрипта.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on_error": {
+          "default": false,
+          "description": "Остановиться при ошибке скрипта.",
+          "type": "boolean"
+        },
+        "tick": {
+          "default": null,
+          "description": "Остановиться, когда выполнено указанное число тиков.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ReloadPolicy": {
+      "description": "Политика переноса состояния при hot-reload.",
+      "oneOf": [
+        {
+          "const": "preserve",
+          "description": "Сохранить изменённые симуляцией значения; применить только изменённые автором поля.",
+          "type": "string"
+        },
+        {
+          "const": "reset",
+          "description": "Сбросить симуляцию к новым данным ассетов (как при холодном старте).",
+          "type": "string"
+        }
+      ]
+    },
+    "ScenarioChange": {
+      "additionalProperties": false,
+      "description": "Начальный ассет или изменение.",
+      "properties": {
+        "action": {
+          "default": "set",
+          "description": "set, delete, reset или remove_overlay.",
+          "type": "string"
+        },
+        "file": {
+          "description": "Путь к файлу относительно базового каталога сценария.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "json": {
+          "description": "Встроенное JSON-содержимое."
+        },
+        "kind": {
+          "description": "scene, ui, script, raw или gpk. Если не задано, определяется по имени.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "additionalProperties": true,
+          "description": "Собрать .gpk-оверлей из встроенных ассетов: имя внутри архива -> JSON.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ScheduledReload": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ScenarioChange"
+          },
+          "type": "array"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "order": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "TraceMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "effects",
+          "description": "Только запись полей, состояния, события и ошибки.",
+          "type": "string"
+        },
+        {
+          "const": "instructions",
+          "description": "Все инструкции.",
+          "type": "string"
+        }
+      ]
+    },
+    "TraceQuery": {
+      "additionalProperties": false,
+      "description": "Запрос трассировки.",
+      "properties": {
+        "entity": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": null,
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "node": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "script": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tick": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "UnifiedInput": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "axis": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "client_id": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pressed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "action"
+      ],
+      "type": "object"
+    },
+    "UnifiedOptions": {
+      "additionalProperties": false,
+      "description": "Настройки подключения скриптов к GeraApp.",
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ReloadPolicy",
+          "default": "preserve"
+        },
+        "scene": {
+          "default": "scene.json",
+          "type": "string"
+        },
+        "scripts": {
+          "default": [],
+          "description": "Пустой список — автоматически использовать все *.script.json.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "xpbd": {
+          "default": true,
+          "description": "Использовать XPBD-физику с разрешением столкновений.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "UnifiedScenario": {
+      "additionalProperties": false,
+      "description": "Декларативный сценарий единого рантайма.",
+      "properties": {
+        "fixed_hz": {
+          "default": 60,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initial": {
+          "items": {
+            "$ref": "#/$defs/ScenarioChange"
+          },
+          "type": "array"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/UnifiedInput"
+          },
+          "type": "array"
+        },
+        "network_latency": {
+          "default": 3,
+          "description": "Задержка доставки подтверждённых вводов клиенту, тики.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reloads": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ScheduledReload"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "$ref": "#/$defs/UnifiedOptions",
+          "default": {
+            "policy": "preserve",
+            "scene": "scene.json",
+            "scripts": [],
+            "xpbd": true
+          }
+        },
+        "seed": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ticks": {
+          "default": 90,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "initial"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "default": null,
+      "description": "start, status, inspect, pause, resume, step, breakpoints, configure_trace,\ntrace, assets, reload, input, poll, checkpoint, restore, save, load, close.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "breakpoints": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Breakpoint"
+      },
+      "type": "array"
+    },
+    "capacity": {
+      "default": null,
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "changes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScenarioChange"
+      },
+      "type": "array"
+    },
+    "directory": {
+      "default": null,
+      "description": "Каталог scene.json и *.script.json для start с наблюдением за файлами.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "expected_generations": {
+      "additionalProperties": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "default": {},
+      "description": "Оптимистичная проверка поколений ассетов при reload.",
+      "type": "object"
+    },
+    "file": {
+      "default": null,
+      "description": "Файл контрольной точки: start восстанавливает его, save/load записывают/читают.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "include_content": {
+      "default": false,
+      "type": "boolean"
+    },
+    "include_state": {
+      "default": false,
+      "description": "Включать полное состояние с результатом управления.",
+      "type": "boolean"
+    },
+    "input": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UnifiedInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "name": {
+      "default": null,
+      "description": "Имя контрольной точки или ассета.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "default": null,
+      "description": "Сценарий для start.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scenario": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UnifiedScenario"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "session_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tick": {
+      "default": null,
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "ticks": {
+      "default": null,
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "trace": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TraceQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "trace_mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TraceMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "LiveArgs",
+  "type": "object"
+}

@@ -1,0 +1,155 @@
+{
+  "body": [
+    {
+      "field": "score",
+      "id": "write_score",
+      "op": "write",
+      "value": "score1"
+    },
+    {
+      "id": "set_version",
+      "name": "version",
+      "op": "set_state",
+      "value": 1
+    },
+    {
+      "condition": "moving",
+      "id": "move",
+      "op": "if",
+      "then": [
+        {
+          "field": "velocity.x",
+          "id": "set_vx",
+          "op": "write",
+          "value": "speed"
+        }
+      ]
+    },
+    {
+      "condition": "can_jump",
+      "id": "jump_branch",
+      "op": "if",
+      "then": [
+        {
+          "field": "velocity.y",
+          "id": "jump_velocity",
+          "op": "write",
+          "value": 4.0
+        },
+        {
+          "id": "jump_count",
+          "name": "jumps",
+          "op": "set_state",
+          "value": "jumps1"
+        },
+        {
+          "event": "jumped",
+          "id": "jump_event",
+          "op": "emit",
+          "value": "jumps1"
+        }
+      ]
+    }
+  ],
+  "capabilities": {
+    "count_tags": [],
+    "emit": [
+      "jumped",
+      "landed"
+    ],
+    "listen": [
+      "physics.contact"
+    ],
+    "read": [
+      "score",
+      "input.jump",
+      "input.right",
+      "input.left",
+      "contacts",
+      "velocity.x"
+    ],
+    "write": [
+      "velocity.x",
+      "velocity.y",
+      "score"
+    ]
+  },
+  "name": "player_controller",
+  "nodes": {
+    "can_jump": {
+      "a": "want_jump",
+      "b": "grounded",
+      "kind": "and",
+      "op": "binary"
+    },
+    "contacts": {
+      "event": "physics.contact",
+      "op": "event_count"
+    },
+    "direction": {
+      "a": "right",
+      "b": "left",
+      "kind": "sub",
+      "op": "binary"
+    },
+    "grounded": {
+      "default": 0,
+      "field": "contacts",
+      "op": "read"
+    },
+    "jumps": {
+      "name": "jumps",
+      "op": "get_state"
+    },
+    "jumps1": {
+      "a": "jumps",
+      "b": 1,
+      "kind": "add",
+      "op": "binary"
+    },
+    "left": {
+      "default": 0,
+      "field": "input.left",
+      "op": "read"
+    },
+    "moving": {
+      "a": "direction",
+      "b": 0,
+      "kind": "ne",
+      "op": "binary"
+    },
+    "right": {
+      "default": 0,
+      "field": "input.right",
+      "op": "read"
+    },
+    "score": {
+      "default": 0,
+      "field": "score",
+      "op": "read"
+    },
+    "score1": {
+      "a": "score",
+      "b": "contacts",
+      "kind": "add",
+      "op": "binary"
+    },
+    "speed": {
+      "a": "direction",
+      "b": 1.5,
+      "kind": "mul",
+      "op": "binary"
+    },
+    "want_jump": {
+      "default": 0,
+      "field": "input.jump",
+      "op": "read"
+    }
+  },
+  "schema_version": "1",
+  "state": {
+    "jumps": 0,
+    "version": 0
+  },
+  "target": "player"
+}

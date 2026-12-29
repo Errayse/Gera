@@ -44,6 +44,7 @@ struct SceneSession {
 pub struct McpServer {
     sessions: BTreeMap<String, SceneSession>,
     hot_sessions: crate::phase13::HotSessions,
+    live_sessions: gera_test::live::LiveSessions,
 }
 
 impl Default for McpServer {
@@ -57,6 +58,7 @@ impl McpServer {
         Self {
             sessions: BTreeMap::new(),
             hot_sessions: crate::phase13::HotSessions::default(),
+            live_sessions: gera_test::live::LiveSessions::default(),
         }
     }
 
@@ -243,6 +245,8 @@ impl McpServer {
             "gera_script" => crate::phase13::script(args),
             "gera_hot_reload" => self.hot_sessions.call(args),
             "gera_virtual_geometry" => crate::phase13::virtual_geometry(args),
+            name @ ("gera_unified" | "gera_live" | "gera_live_assets" | "gera_live_trace"
+            | "gera_clusters") => crate::phase14::call(&mut self.live_sessions, name, args),
             other => {
                 return JsonRpcResponse::err(
                     id,

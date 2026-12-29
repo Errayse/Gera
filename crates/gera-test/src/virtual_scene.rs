@@ -85,9 +85,29 @@ pub fn load_virtual_scene(
                     .map(|s| (*s).to_owned())
                     .ok_or_else(|| "в .gpk нет мешей".to_owned())?,
             };
-            let mesh = mesh_from_gpk(&archive, &name)?;
-            let dag =
-                ClusterDag::build(&mesh, DagBuildOptions::default()).map_err(|e| e.to_string())?;
+            let derived = format!("dag:{name}");
+            let baked = if archive.kind_of(name.as_str())
+                == Some(gera_assets::AssetKind::ClusterDag)
+            {
+                Some(name.clone())
+            } else if archive.kind_of(derived.as_str()) == Some(gera_assets::AssetKind::ClusterDag)
+            {
+                Some(derived)
+            } else if mesh_name.is_none()
+                && archive.kind_of(gera_assets::cluster_dag::DEFAULT_DAG_ASSET)
+                    == Some(gera_assets::AssetKind::ClusterDag)
+            {
+                Some(gera_assets::cluster_dag::DEFAULT_DAG_ASSET.to_owned())
+            } else {
+                None
+            };
+            let dag = if let Some(baked) = baked {
+                gera_assets::cluster_dag::open_cluster_dag_file(path, Some(&baked))
+                    .map_err(|e| e.to_string())?
+            } else {
+                let mesh = mesh_from_gpk(&archive, &name)?;
+                ClusterDag::build(&mesh, DagBuildOptions::default()).map_err(|e| e.to_string())?
+            };
             return Ok(PreparedVirtualScene {
                 scene: demo_from_dag(dag, stream).map_err(|e| e.to_string())?,
                 camera: demo_camera(),

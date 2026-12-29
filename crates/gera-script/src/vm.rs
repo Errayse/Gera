@@ -802,6 +802,20 @@ impl Program {
     pub fn name(&self) -> &str {
         &self.name
     }
+    /// Есть ли в программе узел или оператор с таким идентификатором.
+    pub fn has_source(&self, node: &str) -> bool {
+        self.sources.iter().any(|s| s == node)
+    }
+    /// Перенести значения состояния на текущую версию программы.
+    pub fn migrated_values(
+        &self,
+        old: &BTreeMap<String, crate::spec::Fixed>,
+    ) -> BTreeMap<String, crate::spec::Fixed> {
+        self.initial_state
+            .iter()
+            .map(|(k, v)| (k.clone(), old.get(k).copied().unwrap_or(*v)))
+            .collect()
+    }
     pub fn target(&self) -> &str {
         &self.target
     }
@@ -1007,6 +1021,7 @@ impl Program {
             }
         }
         let mut undo: Vec<(Entity, ScriptEntity)> = Vec::new();
+        let trace_start = crate::trace::with_seq();
         let event_start = outgoing.len();
         let mut fuel_total = 0_u64;
         let mut report = ScriptRunReport {
@@ -1044,6 +1059,7 @@ impl Program {
                     world.insert(ue, previous);
                 }
                 outgoing.truncate(event_start);
+                crate::trace::mark_rollback(trace_start);
                 er.entity = Some(original.name);
                 er.tick = Some(ctx.tick);
                 return Err(er);
@@ -1077,9 +1093,60 @@ impl Program {
         available: u64,
         used: &mut u64,
     ) -> ScriptResult<()> {
+        if !crate::trace::is_active() {
+            return self.run_entity_inner(
+                world, names, local, ctx, outgoing, regs, loops, available, used,
+            );
+        }
+        crate::trace::clear_pending();
+        let result = self.run_entity_inner(
+            world, names, local, ctx, outgoing, regs, loops, available, used,
+        );
+        let error = result.as_ref().err().map(|e| e.to_string());
+        if !crate::trace::has_pending()
+            && let Err(e) = &result
+        {
+            crate::trace::set_pending(crate::trace::TraceEntry {
+                seq: 0,
+                tick: ctx.tick,
+                script: self.name.clone(),
+                entity: local.name.clone(),
+                pc: e.pc.unwrap_or(0),
+                node: e.node.clone(),
+                op: "error".to_owned(),
+                field: None,
+                value: None,
+                error: None,
+                rolled_back: false,
+            });
+        }
+        crate::trace::flush(error);
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_entity_inner(
+        &self,
+        world: &World,
+        names: &BTreeMap<String, Entity>,
+        local: &mut ScriptEntity,
+        ctx: &ExecutionContext<'_>,
+        outgoing: &mut Vec<ScriptEvent>,
+        regs: &mut [i64],
+        loops: &mut [u64],
+        available: u64,
+        used: &mut u64,
+    ) -> ScriptResult<()> {
         let mut pc = 0usize;
         let mut random_counter = 0_u64;
-        while pc < self.code.len() {
+        let tracing = crate::trace::is_active();
+        loop {
+            if tracing {
+                crate::trace::flush(None);
+            }
+            if pc >= self.code.len() {
+                break;
+            }
             let ins = self.code[pc];
             let current_pc = pc;
             let fail = |code: &str, message: String, hint: &str| {
@@ -1111,6 +1178,9 @@ impl Program {
             }
             *used += cost;
             pc += 1;
+            if tracing {
+                self.begin_trace(current_pc, ins, local, ctx.tick, regs);
+            }
             let s = |i: u16| self.strings[i as usize].as_str();
             match ins.op {
                 Op::Read {
@@ -1301,8 +1371,102 @@ impl Program {
                     }
                 }
             }
+            if tracing {
+                crate::trace::finish_value(self.trace_value(ins.op, regs, local));
+            }
         }
         Ok(())
+    }
+}
+
+impl Program {
+    fn begin_trace(
+        &self,
+        pc: usize,
+        ins: Instruction,
+        local: &ScriptEntity,
+        tick: u64,
+        _regs: &[i64],
+    ) {
+        use crate::trace::TraceMode;
+        let node = self
+            .sources
+            .get(ins.source as usize)
+            .map_or("?", String::as_str);
+        let relevant = crate::trace::with_bool(|t| {
+            t.mode == TraceMode::Instructions
+                || (t.mode == TraceMode::Effects
+                    && matches!(
+                        ins.op,
+                        Op::Write { .. } | Op::SetState { .. } | Op::Emit { .. }
+                    ))
+                || t.watch_nodes.iter().any(|n| n == node)
+        });
+        // Ошибки всё равно должны попадать в трассировку: сохраняем минимальную запись.
+        let (op, field) = match ins.op {
+            Op::Read { field, .. } => ("read", Some(self.strings[field as usize].as_str())),
+            Op::ReadEntity { field, .. } => {
+                ("read_entity", Some(self.strings[field as usize].as_str()))
+            }
+            Op::Tick { .. } => ("tick", None),
+            Op::GetState { state, .. } => (
+                "get_state",
+                Some(self.initial_state[state as usize].0.as_str()),
+            ),
+            Op::Binary { .. } => ("binary", None),
+            Op::Unary { .. } => ("unary", None),
+            Op::Select { .. } => ("select", None),
+            Op::Event { event, .. } => ("event", Some(self.strings[event as usize].as_str())),
+            Op::Random { .. } => ("random", None),
+            Op::CountTag { tag, .. } => ("count_tag", Some(self.strings[tag as usize].as_str())),
+            Op::Write { field, .. } => ("write", Some(self.strings[field as usize].as_str())),
+            Op::SetState { state, .. } => (
+                "set_state",
+                Some(self.initial_state[state as usize].0.as_str()),
+            ),
+            Op::Emit { event, .. } => ("emit", Some(self.strings[event as usize].as_str())),
+            Op::Jump { .. } => ("jump", None),
+            Op::JumpIfZero { .. } => ("branch", None),
+            Op::LoopStart { .. } => ("loop_start", None),
+            Op::LoopNext { .. } => ("loop_next", None),
+        };
+        if !relevant {
+            crate::trace::set_lazy(pc);
+            return;
+        }
+        crate::trace::set_pending(crate::trace::TraceEntry {
+            seq: 0,
+            tick,
+            script: self.name.clone(),
+            entity: local.name.clone(),
+            pc,
+            node: node.to_owned(),
+            op: op.to_owned(),
+            field: field.map(str::to_owned),
+            value: None,
+            error: None,
+            rolled_back: false,
+        });
+    }
+
+    fn trace_value(&self, op: Op, regs: &[i64], _local: &ScriptEntity) -> Option<f64> {
+        let dst = match op {
+            Op::Read { dst, .. }
+            | Op::ReadEntity { dst, .. }
+            | Op::Tick { dst }
+            | Op::GetState { dst, .. }
+            | Op::Binary { dst, .. }
+            | Op::Unary { dst, .. }
+            | Op::Select { dst, .. }
+            | Op::Event { dst, .. }
+            | Op::Random { dst }
+            | Op::CountTag { dst, .. } => return Some(Fixed(regs[dst as usize]).to_f64()),
+            Op::Write { src, .. } | Op::SetState { src, .. } | Op::Emit { src, .. } => src,
+            Op::JumpIfZero { condition, .. } => condition,
+            Op::LoopStart { count, .. } => count,
+            Op::Jump { .. } | Op::LoopNext { .. } => return None,
+        };
+        Some(Fixed(Self::get(regs, dst)).to_f64())
     }
 }
 

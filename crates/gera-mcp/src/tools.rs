@@ -391,5 +391,30 @@ pub fn list_tool_descriptors() -> Vec<McpToolDescriptor> {
             description: "Построить DAG кластерных LOD, выбрать разрез с бюджетом треугольников, загрузить страницы и отрендерить через Visibility Buffer; возвращает lod_hash.".to_owned(),
             input_schema: to_schema_value::<crate::phase13::VirtualGeometryArgs>(),
         },
+        McpToolDescriptor {
+            name: "gera_unified".to_owned(),
+            description: "Запустить единую симуляцию GeraApp: скрипты, XPBD-физика, hot-reload и сетевой rollback с проверкой хэшей.".to_owned(),
+            input_schema: to_schema_value::<gera_test::live::UnifiedRunArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_live".to_owned(),
+            description: "Управлять живой сессией: запуск на паузе, step, resume, pause, точки останова, hot-reload, ввод, контрольные точки и сохранение в файл.".to_owned(),
+            input_schema: to_schema_value::<gera_test::live::LiveArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_live_assets".to_owned(),
+            description: "Показать поколения ассетов живой сессии, историю версий и журнал hot-reload.".to_owned(),
+            input_schema: to_schema_value::<crate::phase14::AssetsArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_live_trace".to_owned(),
+            description: "Получить ограниченную трассировку инструкций и эффектов скриптов с фильтрами и пагинацией.".to_owned(),
+            input_schema: to_schema_value::<crate::phase14::TraceArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_clusters".to_owned(),
+            description: "Запечь DAG кластеров в .gpk, проверить запечённый DAG или выполнить асинхронную загрузку и сравнить GPU- и CPU-отсечение.".to_owned(),
+            input_schema: to_schema_value::<gera_test::clusters::ClusterArgs>(),
+        },
     ]
 }

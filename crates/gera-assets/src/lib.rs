@@ -33,3 +33,5 @@ pub use manifest::{
 };
 pub use stream_queue::{AssetStreamQueue, StreamBudget, StreamRequest, StreamTick};
 pub use vfs::{AssetOrigin, AssetVfs};
+
+pub mod cluster_dag;

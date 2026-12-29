@@ -242,7 +242,12 @@ pub(crate) fn step_xpbd(
                     }
                 }
                 BodyType::Dynamic => {
-                    bodies.linear_velocities[i] += config.gravity * h;
+                    let scale = bodies.gravity_scales.get(i).copied().unwrap_or(1.0);
+                    if scale == 1.0 {
+                        bodies.linear_velocities[i] += config.gravity * h;
+                    } else {
+                        bodies.linear_velocities[i] += config.gravity * scale * h;
+                    }
                     bodies.positions[i] += bodies.linear_velocities[i] * h;
                     let w = bodies.angular_velocities[i];
                     if w.length_squared() > 1e-12 {

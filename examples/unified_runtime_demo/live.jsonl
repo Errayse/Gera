@@ -1,0 +1,9 @@
+{"action": "step", "ticks": 5}
+{"action": "checkpoint", "name": "start"}
+{"action": "resume", "ticks": 90, "include_state": true}
+{"action": "trace", "trace": {"node": "jump_event", "limit": 10}}
+{"action": "assets", "name": "player.script.json"}
+{"action": "step", "ticks": 3}
+{"action": "assets", "name": "player.script.json"}
+{"action": "restore", "name": "start"}
+{"action": "close"}

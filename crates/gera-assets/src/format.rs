@@ -89,6 +89,8 @@ pub enum AssetKind {
     Skeleton = 6,
     AnimClip = 7,
     NavMesh = 8,
+    /// Запечённый DAG кластеров виртуальной геометрии (GCD1).
+    ClusterDag = 9,
 }
 
 impl AssetKind {
@@ -107,6 +109,7 @@ impl AssetKind {
             6 => Some(Self::Skeleton),
             7 => Some(Self::AnimClip),
             8 => Some(Self::NavMesh),
+            9 => Some(Self::ClusterDag),
             _ => None,
         }
     }
@@ -122,6 +125,7 @@ impl AssetKind {
             Self::Skeleton => "skeleton",
             Self::AnimClip => "anim_clip",
             Self::NavMesh => "nav_mesh",
+            Self::ClusterDag => "cluster_dag",
         }
     }
 }

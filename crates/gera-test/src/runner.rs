@@ -657,6 +657,17 @@ fn evaluate_assert(
                 message,
             })
         }
+        TestAssertSpec::UnifiedRollbackDeterministic { .. }
+        | TestAssertSpec::ClusterCullingConservative { .. } => {
+            let (kind, passed, message) =
+                crate::phase14::evaluate(spec).map_err(crate::TestError::Execution)?;
+            Ok(AssertOutcome {
+                index,
+                kind: kind.to_owned(),
+                passed,
+                message,
+            })
+        }
         TestAssertSpec::ImageMatchesReference {
             reference_png,
             width,

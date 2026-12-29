@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Deterministic sandboxed fixed-point scripting VM and transactional hot-reload runtime for Gera"
 
 [dependencies]
+gera-core = { path = "../gera-core"}
 gera-assets = { path = "../gera-assets" }
 gera-ecs = { path = "../gera-ecs" }
 gera-scene = { path = "../gera-scene" }

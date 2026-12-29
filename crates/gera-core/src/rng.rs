@@ -6,6 +6,7 @@ use rand_chacha::rand_core::{Rng, SeedableRng};
 pub struct WorldRng {
     seed: u64,
     inner: ChaCha8Rng,
+    words: u64,
 }
 
 impl WorldRng {
@@ -14,7 +15,21 @@ impl WorldRng {
         Self {
             seed,
             inner: ChaCha8Rng::from_seed(bytes),
+            words: 0,
         }
+    }
+
+    /// Number of 32-bit words consumed from the ChaCha stream.
+    pub fn word_pos(&self) -> u64 {
+        self.words
+    }
+
+    /// Restore a generator at a previously saved stream position.
+    pub fn restore(seed: u64, words: u64) -> Self {
+        let mut rng = Self::new(seed);
+        rng.inner.set_word_pos(u128::from(words));
+        rng.words = words;
+        rng
     }
 
     pub fn seed(&self) -> u64 {
@@ -22,11 +37,13 @@ impl WorldRng {
     }
 
     pub fn next_u64(&mut self) -> u64 {
+        self.words += 2;
         self.inner.next_u64()
     }
 
     /// Uniformly distributed `f32` in `[0.0, 1.0)` using 24-bit mantissa precision.
     pub fn next_f32(&mut self) -> f32 {
+        self.words += 1;
         let bits = self.inner.next_u32() >> 8;
         (bits as f32) * (1.0_f32 / ((1u32 << 24) as f32))
     }
