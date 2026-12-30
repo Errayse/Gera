@@ -1,7 +1,9 @@
 pub mod audio;
+pub mod binary;
 pub mod clock;
 mod native_runtime;
 pub mod registry;
+pub mod replay;
 pub mod rng;
 pub mod types;
 pub mod unified;
@@ -303,6 +305,27 @@ impl GeraApp {
     /// Полные данные всех сущностей в порядке их идентификаторов.
     pub fn entity_states(&self) -> Vec<EntityCheckpoint> {
         self.runtime.all_entities()
+    }
+
+    /// Компактная бинарная контрольная точка GCP1 текущего состояния (включая аудио).
+    pub fn save_binary_checkpoint(&self) -> Result<Vec<u8>, GeraError> {
+        self.encode_binary_checkpoint(&self.save_checkpoint())
+    }
+
+    /// Закодировать контрольную точку в GCP1 с помощью подключённого расширения.
+    pub fn encode_binary_checkpoint(&self, cp: &WorldCheckpoint) -> Result<Vec<u8>, GeraError> {
+        binary::encode_checkpoint(cp, self.runtime.extension())
+    }
+
+    /// Декодировать GCP1; расширение того же типа должно быть подключено заранее.
+    pub fn decode_binary_checkpoint(&self, bytes: &[u8]) -> Result<WorldCheckpoint, GeraError> {
+        binary::decode_checkpoint(bytes, self.runtime.extension())
+    }
+
+    /// Восстановить состояние из GCP1.
+    pub fn restore_binary_checkpoint(&mut self, bytes: &[u8]) -> Result<(), GeraError> {
+        let cp = self.decode_binary_checkpoint(bytes)?;
+        self.restore_checkpoint(&cp)
     }
 
     /// Детерминированный хэш мира, скриптов и версий ассетов.

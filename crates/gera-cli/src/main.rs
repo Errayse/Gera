@@ -1,8 +1,10 @@
 mod bench;
 mod bench13;
 mod bench14;
+mod bench15;
 mod phase13;
 mod phase14;
+mod phase15;
 mod spec_docs;
 
 use std::fs;
@@ -298,6 +300,14 @@ enum Command {
         #[command(subcommand)]
         command: phase14::ClustersCli,
     },
+    /// GPU-driven кадр большого мира: GPU Hi-Z, GPU-отсечение, косвенный VisBuffer, стриминг по GPU-обратной связи
+    GpuFrame(phase15::GpuFrameCli),
+    /// Детерминированный персонаж: контроллер-капсула, анимационный граф, ragdoll, GCP1/GRP1
+    Character(phase15::CharacterCli),
+    /// Проверить реплей GRP1 (ввод + хэши каждого тика)
+    Replay(phase15::ReplayCli),
+    /// Поздний вход клиента в единый rollback по UDP loopback (GLJ1 + GFR1/GNK1)
+    LateJoin(phase15::LateJoinCli),
     /// Run the AI-native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
     Mcp,
     /// Export Draft 2020-12 JSON Schemas (project, scene, test) to a directory
@@ -343,6 +353,9 @@ enum Command {
         /// Только бенчмарк единого рантайма и запечённых кластеров (section unified)
         #[arg(long)]
         unified: bool,
+        /// Только бенчмарки Этапа 15: GPU-driven кадр, персонаж, GCP1/GRP1, поздний вход (section phase15)
+        #[arg(long)]
+        phase15: bool,
     },
 }
 
@@ -512,6 +525,10 @@ fn main() -> ExitCode {
         Command::Unified(a) => phase14::run_unified_cmd(a),
         Command::Live(a) => phase14::run_live(a),
         Command::Clusters { command } => phase14::run_clusters(command),
+        Command::GpuFrame(a) => phase15::run_gpu_frame(a),
+        Command::Character(a) => phase15::run_character(a),
+        Command::Replay(a) => phase15::run_replay(a),
+        Command::LateJoin(a) => phase15::run_late_join(a),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
         Command::Nav {
             gpk,
@@ -547,8 +564,11 @@ fn main() -> ExitCode {
             hot_reload,
             virtual_geometry,
             unified,
+            phase15,
         } => {
-            if unified {
+            if phase15 {
+                run_bench13(crate::bench15::run())
+            } else if unified {
                 run_bench13(crate::bench14::run())
             } else if script {
                 run_bench13(crate::bench13::run_script_bench())
@@ -1216,6 +1236,11 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         ("live.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::live::LiveArgs>())),
         ("rollback.schema.json", serde_json::to_string_pretty(&phase14::rollback_schema())),
         ("cluster-dag.schema.json", serde_json::to_string_pretty(&phase14::cluster_dag_schema())),
+        ("character.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_character::CharacterScenario>())),
+        ("character-report.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_character::CharacterRunReport>())),
+        ("anim-graph.schema.json", serde_json::to_string_pretty(&gera_anim::AnimGraphSpec::json_schema())),
+        ("gpu-frame.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::phase15::GpuFrameArgs>())),
+        ("late-join.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_net::session::LateJoinReport>())),
     ];
 
     for (filename, schema) in entries {
@@ -1234,7 +1259,7 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         }
     }
 
-    println!("Exported 10 JSON schemas to {}", out_dir.display());
+    println!("Exported 15 JSON schemas to {}", out_dir.display());
     ExitCode::SUCCESS
 }
 

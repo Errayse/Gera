@@ -1567,6 +1567,8 @@ pub struct StreamStats {
 struct Resident {
     data: Vec<ClusterGeometry>,
     last_used: u64,
+    /// Последний приоритет из обратной связи GPU (0 — запрошено CPU-разрезом).
+    priority: f32,
 }
 
 /// Кеш страниц кластеров для нескольких DAG с LRU-вытеснением.
@@ -1598,7 +1600,14 @@ impl GeometryStreamer {
                 if p.pinned {
                     let data = dag.load_page(p.id)?;
                     s.resident_bytes += p.decoded_bytes;
-                    s.resident[a].insert(p.id, Resident { data, last_used: 0 });
+                    s.resident[a].insert(
+                        p.id,
+                        Resident {
+                            data,
+                            last_used: 0,
+                            priority: 0.0,
+                        },
+                    );
                 }
             }
         }
@@ -1724,6 +1733,7 @@ impl GeometryStreamer {
                 Resident {
                     data,
                     last_used: frame,
+                    priority: 0.0,
                 },
             );
             self.stats.loaded_pages += 1;
@@ -2180,3 +2190,5 @@ pub fn demo_from_dag(
 pub mod baked;
 
 pub mod async_stream;
+
+pub mod feedback;

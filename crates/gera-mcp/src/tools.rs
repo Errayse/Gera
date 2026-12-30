@@ -416,5 +416,25 @@ pub fn list_tool_descriptors() -> Vec<McpToolDescriptor> {
             description: "Запечь DAG кластеров в .gpk, проверить запечённый DAG или выполнить асинхронную загрузку и сравнить GPU- и CPU-отсечение.".to_owned(),
             input_schema: to_schema_value::<gera_test::clusters::ClusterArgs>(),
         },
+        McpToolDescriptor {
+            name: "gera_gpu_frame".to_owned(),
+            description: "GPU-driven кадр большого мира: GPU Hi-Z, двухпроходное GPU-отсечение кластеров, косвенная растеризация в VisBuffer без обязательного чтения GPU→CPU и стриминг страниц DAG по GPU-обратной связи; сверка с CPU-эталоном (0 потерянных кластеров).".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase15::GpuFrameArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_character".to_owned(),
+            description: "Прогнать детерминированного персонажа (контроллер-капсула, анимационный граф, ragdoll) несколько раз, сравнить SHA-256 бинарной точки GCP1, проверить реплей GRP1 и возобновление из середины; опционально записать GCP1/GRP1.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase15::CharacterArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_replay".to_owned(),
+            description: "Проверить реплей GRP1: восстановить начальную точку GCP1, воспроизвести ввод и сверить хэш единого состояния каждого тика.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase15::ReplayArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_late_join".to_owned(),
+            description: "Поздний вход клиента в единый rollback по UDP loopback: снимок GLJ1 фрагментами GFR1 с запросом пропусков GNK1, ввод GIN1, подтверждения GRB1; итоговые хэши клиентов и сервера.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase15::LateJoinArgs>(),
+        },
     ]
 }

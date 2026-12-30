@@ -1,0 +1,225 @@
+{
+  "$defs": {
+    "AnimParamSpec": {
+      "additionalProperties": false,
+      "description": "Параметр графа (скорость, флаг «на земле» и т.п.; флаги — 0.0/1.0).",
+      "properties": {
+        "default": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AnimStateSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "motion": {
+          "$ref": "#/$defs/MotionSpec"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "motion"
+      ],
+      "type": "object"
+    },
+    "BlendPointSpec": {
+      "additionalProperties": false,
+      "description": "Точка 1D-смешивания.",
+      "properties": {
+        "clip": {
+          "type": "string"
+        },
+        "value": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "clip"
+      ],
+      "type": "object"
+    },
+    "CompareOp": {
+      "enum": [
+        "gt",
+        "ge",
+        "lt",
+        "le",
+        "eq",
+        "ne"
+      ],
+      "type": "string"
+    },
+    "ConditionSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "parameter": {
+          "type": "string"
+        },
+        "value": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "parameter",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MotionSpec": {
+      "description": "Движение состояния.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Один клип с множителем скорости.",
+          "properties": {
+            "clip": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "clip",
+              "type": "string"
+            },
+            "speed": {
+              "default": 1.0,
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "clip"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Линейное смешивание соседних клипов по параметру (blend space 1D).",
+          "properties": {
+            "kind": {
+              "const": "blend1d",
+              "type": "string"
+            },
+            "parameter": {
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/BlendPointSpec"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "parameter",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Позу задаёт внешняя система (например, ragdoll); граф выдаёт bind-позу.",
+          "properties": {
+            "kind": {
+              "const": "external",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TransitionSpec": {
+      "additionalProperties": false,
+      "description": "Переход: проверяется в порядке объявления, первый подходящий срабатывает.",
+      "properties": {
+        "conditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConditionSpec"
+          },
+          "type": "array"
+        },
+        "duration_ticks": {
+          "default": 0,
+          "description": "Длительность плавного перехода в тиках.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "description": "Исходное состояние или `*` (из любого).",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Декларативный анимационный граф (JSON).",
+  "properties": {
+    "initial": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "parameters": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AnimParamSpec"
+      },
+      "type": "array"
+    },
+    "states": {
+      "items": {
+        "$ref": "#/$defs/AnimStateSpec"
+      },
+      "type": "array"
+    },
+    "transitions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TransitionSpec"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "states",
+    "initial"
+  ],
+  "title": "AnimGraphSpec",
+  "type": "object"
+}

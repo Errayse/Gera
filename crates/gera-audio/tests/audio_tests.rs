@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Unit tests for the deterministic headless audio engine.
 
 use gera_audio::{
@@ -360,4 +361,50 @@ fn custom_bus_routes_to_master() {
     assert!(e.bus_max_peak_db("ui").is_some_and(|p| p > -20.0));
     assert!(e.bus_max_peak_db("master").is_some_and(|p| p > -20.0));
     assert!(e.bus_names().contains(&"ui".to_owned()));
+}
+
+#[test]
+fn binary_state_roundtrip_continues_bit_identically() {
+    let mut e = AudioEngine::new(AudioConfig {
+        seed: 7,
+        ..AudioConfig::default()
+    });
+    let mut duck = BusConfig::new("music");
+    duck.duck = Some(DuckConfig {
+        source: "sfx".to_owned(),
+        threshold_db: -30.0,
+        amount_db: -12.0,
+        attack_ms: 10.0,
+        release_ms: 200.0,
+    });
+    e.set_bus(&duck);
+    let mut saw = layer(Waveform::Saw);
+    saw.filter = Some(Filter {
+        kind: FilterKind::LowPass,
+        cutoff_hz: 900.0,
+        q: 0.9,
+    });
+    e.register_recipe(recipe("saw", "sfx", vec![saw, layer(Waveform::PinkNoise)]));
+    e.register_recipe(recipe("pad", "music", vec![layer(Waveform::Triangle)]));
+    e.play("pad", &PlayParams::default());
+    for _ in 0..7 {
+        e.render_tick();
+    }
+    e.play("saw", &PlayParams::default());
+    for _ in 0..5 {
+        e.render_tick();
+    }
+    let bytes = e.encode_state().expect("encode");
+    let mut restored = AudioEngine::decode_state(&bytes).expect("decode");
+    assert_eq!(restored.encode_state().expect("re-encode"), bytes);
+    for engine in [&mut e, &mut restored] {
+        engine.play("saw", &PlayParams::default());
+        for _ in 0..20 {
+            engine.render_tick();
+        }
+    }
+    assert_eq!(e.pcm_hash_hex(), restored.pcm_hash_hex());
+    assert_eq!(e.recorded(), restored.recorded());
+    assert_eq!(e.inspect(), restored.inspect());
+    assert!(AudioEngine::decode_state(&bytes[..bytes.len() - 3]).is_err());
 }

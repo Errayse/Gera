@@ -1,0 +1,32 @@
+{
+  "schema_version": "0.1",
+  "name": "character_gpu_demo_test",
+  "scene": "scene.json",
+  "seed": 15,
+  "fixed_hz": 60,
+  "ticks": 5,
+  "asserts": [
+    {
+      "kind": "character_deterministic",
+      "scenario": "examples/character_gpu_demo/character.json",
+      "min_jumps": 1,
+      "require_ragdoll": true
+    },
+    {
+      "kind": "replay_verified",
+      "scenario": "examples/character_gpu_demo/character.json"
+    },
+    {
+      "kind": "late_join_synced",
+      "scenario": "examples/character_gpu_demo/character.json",
+      "ticks": 200,
+      "join_tick": 90
+    },
+    {
+      "kind": "gpu_driven_frame",
+      "grid": 8,
+      "detail": 32,
+      "min_instances": 64
+    }
+  ]
+}

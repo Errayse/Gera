@@ -1,0 +1,23 @@
+[package]
+name = "gera-character"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic game character layer for Gera: kinematic capsule controller (gera-physics), animation state graph (gera-anim) and XPBD ragdoll integrated into the unified rollback runtime with binary GCP1 checkpoints and GRP1 replays"
+
+[dependencies]
+gera-anim = { path = "../gera-anim" }
+gera-assets = { path = "../gera-assets" }
+gera-core = { path = "../gera-core" }
+gera-jobs = { path = "../gera-jobs" }
+gera-math = { path = "../gera-math" }
+gera-physics = { path = "../gera-physics" }
+gera-schema = { path = "../gera-schema" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

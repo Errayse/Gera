@@ -12,6 +12,7 @@
 pub mod clip;
 pub mod error;
 pub mod glb_import;
+pub mod graph;
 pub mod gpk;
 pub mod inspect;
 pub mod quantize;
@@ -25,6 +26,10 @@ pub use clip::{
 };
 pub use error::AnimError;
 pub use glb_import::{GlbAnimBundle, import_glb_anim};
+pub use graph::{
+    AnimGraph, AnimGraphSpec, AnimGraphState, AnimParamSpec, AnimStateSpec, BlendPointSpec,
+    CompareOp, ConditionSpec, MotionSpec, TransitionSpec, default_character_graph,
+};
 pub use gpk::{
     GAC_MAGIC, GSK_MAGIC, GpkChannelPod, GpkClipHeader, GpkJointPod, GpkSkeletonHeader,
     bake_clip_pod, bake_skeleton_pod, load_clip_from_archive, load_clip_pod,

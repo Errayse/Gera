@@ -19,6 +19,7 @@ members = [
     "crates/gera-inspect",
     "crates/gera-render",
     "crates/gera-headless",
+    "crates/gera-character",
     "crates/gera-net",
     "crates/gera-test",
     "crates/gera-mcp",

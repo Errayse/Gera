@@ -10,6 +10,9 @@
 
 use std::collections::BTreeMap;
 
+pub mod state;
+pub use state::AudioStateError;
+
 use serde::{Deserialize, Serialize};
 
 /// Silence floor used when reporting levels in dBFS.

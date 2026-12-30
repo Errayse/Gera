@@ -227,6 +227,7 @@ impl AsyncGeometryStreamer {
                         Resident {
                             data,
                             last_used: self.inner.stats.frame,
+                            priority: 0.0,
                         },
                     );
                     self.inner.resident_bytes += size;

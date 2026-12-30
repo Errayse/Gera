@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Отчёт прогона сценария (`gera character`).",
+  "properties": {
+    "anim_states_visited": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "anim_transitions": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "audio_events": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "characters": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "checkpoint_bytes": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "checkpoint_has_audio": {
+      "type": "boolean"
+    },
+    "events": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "final_anim_state": {
+      "type": "string"
+    },
+    "final_hash": {
+      "description": "Итоговый хэш единого состояния (FNV-64, hex).",
+      "type": "string"
+    },
+    "final_position": {
+      "items": {
+        "format": "float",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "hash_chain_sha256": {
+      "description": "SHA-256 цепочки хэшей всех тиков.",
+      "type": "string"
+    },
+    "jumps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "landings": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mid_checkpoint_tick": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mid_resume_matched": {
+      "description": "Возобновление из бинарной точки середины прогона дало тот же итоговый хэш.",
+      "type": "boolean"
+    },
+    "pose_hash": {
+      "type": "string"
+    },
+    "ragdoll_ticks": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "replay_bytes": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "replay_matched": {
+      "type": "boolean"
+    },
+    "state_sha256": {
+      "description": "SHA-256 итоговой бинарной контрольной точки GCP1.",
+      "type": "string"
+    },
+    "ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ticks",
+    "characters",
+    "final_hash",
+    "state_sha256",
+    "hash_chain_sha256",
+    "jumps",
+    "landings",
+    "ragdoll_ticks",
+    "anim_transitions",
+    "anim_states_visited",
+    "final_anim_state",
+    "final_position",
+    "pose_hash",
+    "events",
+    "audio_events",
+    "checkpoint_bytes",
+    "checkpoint_has_audio",
+    "replay_bytes",
+    "replay_matched",
+    "mid_resume_matched",
+    "mid_checkpoint_tick"
+  ],
+  "title": "CharacterRunReport",
+  "type": "object"
+}

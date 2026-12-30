@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 use crate::error::RenderError;
 use crate::virtual_geometry::{ClusterDag, GeometryStreamer, LodSelection, LodView, VgInstance};
 
+pub(crate) const MAX_PYRAMID_LEVELS: usize = MAX_LEVELS;
 pub const CLUSTER_CULL_WGSL: &str = include_str!("shaders/cluster_cull.wgsl");
 const MAX_LEVELS: usize = 16;
 
@@ -130,6 +131,25 @@ impl DepthPyramid {
     pub fn levels(&self) -> usize {
         self.levels.len()
     }
+    /// Все уровни подряд (уровень 0 первым).
+    pub fn data(&self) -> &[f32] {
+        &self.data
+    }
+    /// Таблица уровней `[смещение, ширина, высота, 0]`.
+    pub fn level_table(&self) -> &[[u32; 4]] {
+        &self.levels
+    }
+    /// Собрать пирамиду из данных, построенных на GPU, с проверкой раскладки.
+    pub fn from_gpu(width: u32, height: u32, data: Vec<f32>) -> Result<Self, RenderError> {
+        let levels = pyramid_layout(width, height);
+        let total = levels
+            .last()
+            .map_or(0, |l| (l[0] + l[1] * l[2]) as usize);
+        if data.len() != total {
+            return Err(invalid("размер GPU-пирамиды не совпадает с раскладкой"));
+        }
+        Ok(Self { data, levels })
+    }
     pub fn dimensions(&self) -> [u32; 2] {
         [self.levels[0][1], self.levels[0][2]]
     }
@@ -173,7 +193,7 @@ impl CullState {
             Self::Skipped => 4,
         }
     }
-    fn from_code(c: u32) -> Result<Self, RenderError> {
+    pub(crate) fn from_code(c: u32) -> Result<Self, RenderError> {
         match c {
             0 => Ok(Self::VisibleEarly),
             1 => Ok(Self::VisibleLate),
@@ -214,7 +234,7 @@ pub struct CullComparison {
 }
 
 impl CullResult {
-    fn build(backend: String, states: Vec<CullState>, input: &CullInput) -> Self {
+    pub(crate) fn build(backend: String, states: Vec<CullState>, input: &CullInput) -> Self {
         let mut visible = Vec::new();
         let mut indirect = Vec::new();
         let mut counts = [0usize; 5];
@@ -289,18 +309,7 @@ fn prepare(
     previous: Option<&DepthPyramid>,
     current: Option<&DepthPyramid>,
 ) -> Result<Prepared, RenderError> {
-    view.validate_for_culling()?;
-    let camera = view.camera();
-    let proj = crate::csm::perspective_rh_z01(
-        camera.fov_deg.to_radians(),
-        view.width as f32 / view.height as f32,
-        camera.near,
-        camera.far,
-    );
-    let vp = proj * crate::csm::look_at_rh_mat4(camera.position, camera.target, camera.up);
-    if !vp.is_finite() {
-        return Err(invalid("некорректная матрица камеры"));
-    }
+    let vp = cull_view_proj(view)?;
     if input.models.iter().any(|m| !m.is_finite()) {
         return Err(invalid("некорректная матрица экземпляра"));
     }
@@ -349,7 +358,41 @@ fn prepare(
     Ok(Prepared { params: p, depth })
 }
 
-fn world_sphere(c: &CullCandidate, m: Mat4) -> Vec4 {
+/// Матрица вида-проекции, общая для CPU-эталона, GPU-отсечения и растеризации.
+pub fn cull_view_proj(view: &LodView) -> Result<Mat4, RenderError> {
+    view.validate_for_culling()?;
+    let camera = view.camera();
+    let proj = crate::csm::perspective_rh_z01(
+        camera.fov_deg.to_radians(),
+        view.width as f32 / view.height as f32,
+        camera.near,
+        camera.far,
+    );
+    let vp = proj * crate::csm::look_at_rh_mat4(camera.position, camera.target, camera.up);
+    if !vp.is_finite() {
+        return Err(invalid("некорректная матрица камеры"));
+    }
+    Ok(vp)
+}
+
+/// Раскладка уровней пирамиды `[смещение, ширина, высота, 0]`, идентичная `DepthPyramid`.
+pub fn pyramid_layout(width: u32, height: u32) -> Vec<[u32; 4]> {
+    let mut levels = vec![[0, width, height, 0]];
+    let mut offset = width * height;
+    while levels.len() < MAX_LEVELS {
+        let prev = levels[levels.len() - 1];
+        if prev[1] == 1 && prev[2] == 1 {
+            break;
+        }
+        let w = prev[1].div_ceil(2);
+        let h = prev[2].div_ceil(2);
+        levels.push([offset, w, h, 0]);
+        offset += w * h;
+    }
+    levels
+}
+
+pub(crate) fn world_sphere(c: &CullCandidate, m: Mat4) -> Vec4 {
     let center = m.transform_point3(Vec3::new(c.bounds[0], c.bounds[1], c.bounds[2]));
     let x = m.x_axis.truncate();
     let y = m.y_axis.truncate();

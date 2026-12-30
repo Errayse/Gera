@@ -8,11 +8,14 @@
 //! - Cook-Torrance PBR + 3x3 PCF CSM shadows + ACES Filmic tone mapping.
 //! - `R32Uint` Visibility Buffer (PVP) + deterministic DDGI octahedral irradiance probes.
 //! - Pure-Rust image quality metrics (PSNR, 8x8 luminance SSIM, MAE, RMSE).
+//! - Полностью GPU-driven кадр (Этап 15): Hi-Z на GPU, двухпроходное отсечение,
+//!   `draw_indirect`/`dispatch_workgroups_indirect` без обязательного readback и обратная связь стриминга.
 //! - 100% hardware Vulkan and Mesa Lavapipe CPU Vulkan parity.
 
 pub mod cluster_cull;
 pub mod csm;
 pub mod ddgi;
+pub mod gpu_driven;
 pub mod error;
 pub mod gpu_types;
 pub mod graph;

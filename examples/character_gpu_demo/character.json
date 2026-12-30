@@ -1,0 +1,285 @@
+{
+  "audio": {
+    "buses": [],
+    "listener": null,
+    "master_gain": 1.0,
+    "master_limiter": true,
+    "sample_rate": 48000,
+    "sfx": [
+      {
+        "bus": "sfx",
+        "gain": 1.0,
+        "layers": [
+          {
+            "adsr": {
+              "attack": 0.004999999888241291,
+              "decay": 0.05000000074505806,
+              "release": 0.10000000149011612,
+              "sustain": 0.699999988079071
+            },
+            "delay": 0.0,
+            "duration": 0.3499999940395355,
+            "filter": null,
+            "fm": null,
+            "frequency": 330.0,
+            "gain": 1.0,
+            "generator": "triangle",
+            "pitch_sweep": null
+          }
+        ],
+        "max_distance": 50.0,
+        "min_distance": 1.0,
+        "name": "jump",
+        "rolloff": "inverse",
+        "spatial": false
+      },
+      {
+        "bus": "sfx",
+        "gain": 1.0,
+        "layers": [
+          {
+            "adsr": {
+              "attack": 0.004999999888241291,
+              "decay": 0.05000000074505806,
+              "release": 0.10000000149011612,
+              "sustain": 0.699999988079071
+            },
+            "delay": 0.0,
+            "duration": 0.6000000238418579,
+            "filter": null,
+            "fm": null,
+            "frequency": 110.0,
+            "gain": 1.0,
+            "generator": "saw",
+            "pitch_sweep": null
+          }
+        ],
+        "max_distance": 50.0,
+        "min_distance": 1.0,
+        "name": "fall",
+        "rolloff": "inverse",
+        "spatial": false
+      }
+    ]
+  },
+  "fixed_hz": 60,
+  "inputs": [
+    {
+      "action": "hero.move",
+      "axis": [
+        0.0,
+        -1.0
+      ],
+      "pressed": true,
+      "tick": 10
+    },
+    {
+      "action": "npc.move",
+      "axis": [
+        -0.5,
+        0.0
+      ],
+      "pressed": true,
+      "tick": 30
+    },
+    {
+      "action": "npc.move",
+      "axis": null,
+      "pressed": false,
+      "tick": 70
+    },
+    {
+      "action": "hero.jump",
+      "axis": null,
+      "pressed": true,
+      "tick": 110
+    },
+    {
+      "action": "hero.jump",
+      "axis": null,
+      "pressed": false,
+      "tick": 112
+    },
+    {
+      "action": "hero.move",
+      "axis": [
+        1.0,
+        -0.20000000298023224
+      ],
+      "pressed": true,
+      "tick": 150
+    },
+    {
+      "action": "hero.move",
+      "axis": null,
+      "pressed": false,
+      "tick": 230
+    },
+    {
+      "action": "hero.move",
+      "axis": [
+        -0.4000000059604645,
+        0.0
+      ],
+      "pressed": true,
+      "tick": 260
+    },
+    {
+      "action": "hero.ragdoll",
+      "axis": null,
+      "pressed": true,
+      "tick": 300
+    }
+  ],
+  "level": [
+    {
+      "center": [
+        0.0,
+        -0.5,
+        0.0
+      ],
+      "half_extents": [
+        20.0,
+        0.5,
+        20.0
+      ],
+      "name": "floor"
+    },
+    {
+      "center": [
+        0.0,
+        0.15000000596046448,
+        -3.0
+      ],
+      "half_extents": [
+        2.0,
+        0.15000000596046448,
+        0.5
+      ],
+      "name": "step"
+    },
+    {
+      "center": [
+        3.0,
+        0.30000001192092896,
+        -6.0
+      ],
+      "half_extents": [
+        1.0,
+        0.30000001192092896,
+        1.0
+      ],
+      "name": "ramp_block"
+    },
+    {
+      "center": [
+        0.0,
+        1.0,
+        -9.0
+      ],
+      "half_extents": [
+        4.0,
+        1.0,
+        0.5
+      ],
+      "name": "wall"
+    }
+  ],
+  "mechanics": [
+    {
+      "actions": [
+        {
+          "at": null,
+          "gain": null,
+          "kind": "play_sfx",
+          "once": false,
+          "sfx": "jump"
+        }
+      ],
+      "enabled": true,
+      "name": "jump_sfx",
+      "trigger": {
+        "action": "hero.jump",
+        "kind": "on_input",
+        "selector": null
+      }
+    },
+    {
+      "actions": [
+        {
+          "at": null,
+          "gain": null,
+          "kind": "play_sfx",
+          "once": true,
+          "sfx": "fall"
+        }
+      ],
+      "enabled": true,
+      "name": "ragdoll_sfx",
+      "trigger": {
+        "action": "hero.ragdoll",
+        "kind": "on_input",
+        "selector": null
+      }
+    }
+  ],
+  "runtime": {
+    "characters": [
+      {
+        "entity": "hero",
+        "input_prefix": "hero"
+      },
+      {
+        "entity": "npc",
+        "input_prefix": "npc"
+      }
+    ],
+    "controller": {
+      "air_control": 2.0,
+      "gravity": [
+        0.0,
+        -9.8100004196167,
+        0.0
+      ],
+      "half_height": 0.550000011920929,
+      "jump_speed": 5.5,
+      "max_iterations": 4,
+      "max_slope_deg": 46.0,
+      "move_speed": 4.0,
+      "radius": 0.3499999940395355,
+      "snap_distance": 0.25,
+      "step_height": 0.3199999928474426
+    },
+    "graph": null,
+    "ragdoll": {
+      "damping": 0.019999999552965164,
+      "friction": 0.6000000238418579,
+      "gravity": [
+        0.0,
+        -9.8100004196167,
+        0.0
+      ],
+      "substeps": 8
+    }
+  },
+  "seed": 15,
+  "spawns": [
+    [
+      "hero",
+      [
+        0.0,
+        0.8999999761581421,
+        0.0
+      ]
+    ],
+    [
+      "npc",
+      [
+        4.0,
+        0.8999999761581421,
+        2.0
+      ]
+    ]
+  ],
+  "ticks": 420
+}

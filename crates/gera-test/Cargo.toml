@@ -11,6 +11,7 @@ description = "Declarative .test.json runner with gera-ecs schedule randomizatio
 gera-assets = { path = "../gera-assets" }
 gera-script = { path = "../gera-script" }
 gera-anim = { path = "../gera-anim" }
+gera-character = { path = "../gera-character" }
 gera-core = { path = "../gera-core" }
 gera-nav = { path = "../gera-nav" }
 gera-render = { path = "../gera-render" }

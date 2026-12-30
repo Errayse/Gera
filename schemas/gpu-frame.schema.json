@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Аргументы `gera gpu-frame` / `gera_gpu_frame`.",
+  "properties": {
+    "detail": {
+      "default": null,
+      "description": "Детализация исходных мешей (по умолчанию 48).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "frames": {
+      "default": null,
+      "description": "Кадры с проверкой против CPU-эталона.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "full": {
+      "default": false,
+      "description": "Полный отчёт по каждому кадру (по умолчанию — сводка).",
+      "type": "boolean"
+    },
+    "grid": {
+      "default": null,
+      "description": "Сетка экземпляров N×N (по умолчанию 12).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "height": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "memory_bytes": {
+      "default": null,
+      "description": "Бюджет GPU-памяти страниц, байт.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "timed_frames": {
+      "default": null,
+      "description": "Замеряемые кадры без чтения GPU→CPU.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "triangle_budget": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "width": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "GpuFrameArgs",
+  "type": "object"
+}

@@ -12,9 +12,13 @@ gera-core = { path = "../gera-core" }
 gera-scene = { path = "../gera-scene" }
 gera-schema = { path = "../gera-schema" }
 rand_chacha.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+gera-character = { path = "../gera-character" }
 
 [lints]
 workspace = true

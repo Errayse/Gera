@@ -857,6 +857,41 @@ pub enum TestAssertSpec {
         #[serde(default)]
         min_visible: usize,
     },
+    /// GPU-driven кадр большого мира: GPU-отсечение без потерь кластеров, Hi-Z на GPU, косвенная
+    /// растеризация в VisBuffer и замеряемые кадры без обязательного чтения GPU→CPU.
+    GpuDrivenFrame {
+        #[serde(default)]
+        grid: Option<u32>,
+        #[serde(default)]
+        detail: Option<u32>,
+        #[serde(default)]
+        min_instances: usize,
+    },
+    /// Персонаж (контроллер + анимационный граф + ragdoll) даёт одинаковый SHA-256 при двойном прогоне.
+    CharacterDeterministic {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        expected_sha256: Option<String>,
+        #[serde(default)]
+        min_jumps: u32,
+        #[serde(default)]
+        require_ragdoll: bool,
+    },
+    /// Реплей GRP1 и возобновление из бинарной точки GCP1 (со звуком) совпадают по хэшам каждого тика.
+    ReplayVerified {
+        #[serde(default)]
+        scenario: Option<String>,
+    },
+    /// Поздний вход по UDP loopback: снимок GLJ1 + фрагменты GFR1/GNK1, клиенты сходятся с сервером.
+    LateJoinSynced {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        ticks: Option<u64>,
+        #[serde(default)]
+        join_tick: Option<u64>,
+    },
     /// Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.
     ImageMatchesReference {
         reference_png: String,

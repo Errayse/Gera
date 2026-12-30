@@ -933,3 +933,154 @@ impl GeraRenderer {
         })
     }
 }
+
+/// WGSL растеризации кластеров в Visibility Buffer по GPU-спискам (Этап 15).
+pub const CLUSTER_RASTER_WGSL: &str = include_str!("shaders/cluster_raster.wgsl");
+
+/// Упаковка идентификатора видимости кластера: `(кандидат + 1) << 7 | треугольник`.
+pub const fn pack_cluster_vis_id(candidate: u32, triangle: u32) -> u32 {
+    ((candidate + 1) << 7) | (triangle & 0x7f)
+}
+
+/// Распаковать идентификатор видимости: `None` для фона.
+pub const fn unpack_cluster_vis_id(id: u32) -> Option<(u32, u32)> {
+    if id == 0 {
+        None
+    } else {
+        Some(((id >> 7) - 1, id & 0x7f))
+    }
+}
+
+/// Конвейер растеризации Visibility Buffer, питаемый косвенными аргументами GPU-отсечения.
+///
+/// Один `draw_indirect` на проход: `vertex_count` = 128 × 3 (максимум кластера),
+/// `instance_count` записывает compute-шейдер отсечения, без чтения на CPU.
+pub struct ClusterVisRaster {
+    pub pipeline: wgpu::RenderPipeline,
+    pub layout: wgpu::BindGroupLayout,
+}
+
+impl ClusterVisRaster {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gera-cluster-raster-shader"),
+            source: wgpu::ShaderSource::Wgsl(CLUSTER_RASTER_WGSL.into()),
+        });
+        let entry = |binding: u32, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let ro = wgpu::BufferBindingType::Storage { read_only: true };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gera-cluster-raster-bgl"),
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform),
+                entry(1, ro),
+                entry(2, ro),
+                entry(3, ro),
+                entry(4, ro),
+                entry(5, ro),
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gera-cluster-raster-pl"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("gera-cluster-raster-pipeline"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::R32Uint,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Back),
+                front_face: wgpu::FrontFace::Ccw,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self { pipeline, layout }
+    }
+
+    /// Записать проход растеризации: `clear` очищает Visibility Buffer и глубину.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        bind: &wgpu::BindGroup,
+        args: &wgpu::Buffer,
+        args_offset: u64,
+        vis_view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
+        clear: bool,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(if clear {
+                "gera-cluster-raster-early"
+            } else {
+                "gera-cluster-raster-late"
+            }),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: vis_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: if clear {
+                        wgpu::LoadOp::Clear(1.0)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, bind, &[]);
+        pass.draw_indirect(args, args_offset);
+    }
+}

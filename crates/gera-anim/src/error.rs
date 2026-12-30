@@ -25,6 +25,8 @@ pub enum AnimError {
     Asset(#[from] gera_assets::AssetError),
     #[error("invalid GLB animation data: {0}")]
     InvalidGlb(String),
+    #[error("invalid animation graph: {0}")]
+    InvalidGraph(String),
     #[error("GPU skinning error: {0}")]
     Gpu(String),
     #[error("JSON serialization error: {0}")]

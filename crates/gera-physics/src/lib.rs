@@ -4,7 +4,9 @@
 //! `JobMode::DeterministicSingleThread` and `JobMode::Parallel(n)`.
 
 pub mod broadphase;
+pub mod character;
 pub mod narrowphase;
+pub mod ragdoll;
 pub mod solver;
 
 use gera_jobs::JobPool;
@@ -12,7 +14,11 @@ use gera_math::{Aabb, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 pub use broadphase::{BroadphaseMode, DynamicBvh, find_candidate_pairs, spatial_hash_pairs};
+pub use character::{
+    CharacterConfig, CharacterInput, CharacterState, CharacterStepReport, step_character,
+};
 pub use narrowphase::{ContactManifold, collide_shapes, compute_world_aabb, raycast_shape};
+pub use ragdoll::{Joint, JointKind, Ragdoll, RagdollConfig};
 
 use crate::broadphase::aabb_intersects;
 use crate::solver::{

@@ -1,0 +1,1718 @@
+{
+  "$defs": {
+    "ActionSpec": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "move",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "velocity": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "velocity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "impulse": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "apply_impulse",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "impulse"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "set_component",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "value": true
+          },
+          "required": [
+            "kind",
+            "target",
+            "component",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entity": {
+              "$ref": "#/$defs/EntitySpec"
+            },
+            "kind": {
+              "const": "spawn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "entity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "despawn",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "target"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "emit_event",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "payload": {
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Play a declared SFX recipe, optionally positioned at an entity.",
+          "properties": {
+            "at": {
+              "default": null,
+              "description": "Entity selector providing the 3D position (e.g. \"@crate\").",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "gain": {
+              "default": null,
+              "format": "float",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "play_sfx",
+              "type": "string"
+            },
+            "once": {
+              "default": false,
+              "description": "Only trigger once per scene run.",
+              "type": "boolean"
+            },
+            "sfx": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sfx"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AdsrSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "attack": {
+          "default": 0.004999999888241291,
+          "format": "float",
+          "type": "number"
+        },
+        "decay": {
+          "default": 0.05000000074505806,
+          "format": "float",
+          "type": "number"
+        },
+        "release": {
+          "default": 0.10000000149011612,
+          "format": "float",
+          "type": "number"
+        },
+        "sustain": {
+          "default": 0.699999988079071,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "AlignSpec": {
+      "enum": [
+        "center",
+        "min_x",
+        "max_x",
+        "min_z",
+        "max_z",
+        "top",
+        "bottom"
+      ],
+      "type": "string"
+    },
+    "AnimGraphSpec": {
+      "additionalProperties": false,
+      "description": "Декларативный анимационный граф (JSON).",
+      "properties": {
+        "initial": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnimParamSpec"
+          },
+          "type": "array"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/AnimStateSpec"
+          },
+          "type": "array"
+        },
+        "transitions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TransitionSpec"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "states",
+        "initial"
+      ],
+      "type": "object"
+    },
+    "AnimParamSpec": {
+      "additionalProperties": false,
+      "description": "Параметр графа (скорость, флаг «на земле» и т.п.; флаги — 0.0/1.0).",
+      "properties": {
+        "default": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AnimStateSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "motion": {
+          "$ref": "#/$defs/MotionSpec"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "motion"
+      ],
+      "type": "object"
+    },
+    "AudioBusSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "duck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DuckSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gain": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "limiter": {
+          "default": false,
+          "description": "Enable tanh soft-clip limiter on this bus.",
+          "type": "boolean"
+        },
+        "mute": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Bus name. \"master\", \"sfx\", \"music\", \"ambient\", \"voice\" are built in; others are custom.",
+          "type": "string"
+        },
+        "output": {
+          "default": null,
+          "description": "Output bus (default \"master\"; \"master\" itself has no output).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "AudioSpec": {
+      "additionalProperties": false,
+      "description": "Declarative procedural audio section of a scene.",
+      "properties": {
+        "buses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AudioBusSpec"
+          },
+          "type": "array"
+        },
+        "listener": {
+          "default": null,
+          "description": "Entity or camera used as the 3D listener (e.g. \"@player\"); default: active camera.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "master_gain": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "master_limiter": {
+          "default": true,
+          "description": "Soft-clip (tanh) limiter on the master bus (default true).",
+          "type": "boolean"
+        },
+        "sample_rate": {
+          "default": 48000,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sfx": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SfxSpec"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "BlendPointSpec": {
+      "additionalProperties": false,
+      "description": "Точка 1D-смешивания.",
+      "properties": {
+        "clip": {
+          "type": "string"
+        },
+        "value": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "clip"
+      ],
+      "type": "object"
+    },
+    "CharacterRuntimeConfig": {
+      "additionalProperties": false,
+      "description": "Конфигурация расширения (JSON).",
+      "properties": {
+        "characters": {
+          "default": [
+            {
+              "entity": "hero",
+              "input_prefix": "hero"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/CharacterSpec"
+          },
+          "type": "array"
+        },
+        "controller": {
+          "default": {
+            "air_control": 2.0,
+            "gravity": [
+              0.0,
+              -9.8100004196167,
+              0.0
+            ],
+            "half_height": 0.550000011920929,
+            "jump_speed": 5.5,
+            "max_iterations": 4,
+            "max_slope_deg": 46.0,
+            "move_speed": 4.0,
+            "radius": 0.3499999940395355,
+            "snap_distance": 0.25,
+            "step_height": 0.3199999928474426
+          },
+          "description": "Параметры капсулы: radius, half_height, max_slope_deg, step_height, snap_distance,\nmove_speed, jump_speed, air_control, gravity, max_iterations."
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnimGraphSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Анимационный граф; по умолчанию `default_character_graph()`."
+        },
+        "ragdoll": {
+          "default": {
+            "damping": 0.019999999552965164,
+            "friction": 0.6000000238418579,
+            "gravity": [
+              0.0,
+              -9.8100004196167,
+              0.0
+            ],
+            "substeps": 8
+          },
+          "description": "Параметры ragdoll: substeps, gravity, friction, damping."
+        }
+      },
+      "type": "object"
+    },
+    "CharacterSpec": {
+      "additionalProperties": false,
+      "description": "Персонаж: сущность сцены и префикс действий ввода (`{prefix}.move` с осью, `.jump`, `.ragdoll`).",
+      "properties": {
+        "entity": {
+          "type": "string"
+        },
+        "input_prefix": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity",
+        "input_prefix"
+      ],
+      "type": "object"
+    },
+    "ColliderSpec": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "shape": {
+              "const": "auto",
+              "type": "string"
+            }
+          },
+          "required": [
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "shape": {
+              "const": "box",
+              "type": "string"
+            },
+            "size": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "shape",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "radius": {
+              "format": "float",
+              "type": "number"
+            },
+            "shape": {
+              "const": "sphere",
+              "type": "string"
+            }
+          },
+          "required": [
+            "shape",
+            "radius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "length": {
+              "format": "float",
+              "type": "number"
+            },
+            "radius": {
+              "format": "float",
+              "type": "number"
+            },
+            "shape": {
+              "const": "capsule",
+              "type": "string"
+            }
+          },
+          "required": [
+            "shape",
+            "radius",
+            "length"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CompareOp": {
+      "enum": [
+        "gt",
+        "ge",
+        "lt",
+        "le",
+        "eq",
+        "ne"
+      ],
+      "type": "string"
+    },
+    "ConditionSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "parameter": {
+          "type": "string"
+        },
+        "value": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "parameter",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DuckSpec": {
+      "additionalProperties": false,
+      "description": "Sidechain ducking: lower this bus while \"source\" bus is loud.",
+      "properties": {
+        "amount_db": {
+          "default": 12.0,
+          "format": "float",
+          "type": "number"
+        },
+        "attack_ms": {
+          "default": 10.0,
+          "format": "float",
+          "type": "number"
+        },
+        "release_ms": {
+          "default": 250.0,
+          "format": "float",
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "threshold_db": {
+          "default": -30.0,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "EntitySpec": {
+      "additionalProperties": false,
+      "description": "Single semantic entity in a Gera scene.",
+      "properties": {
+        "collider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColliderSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "components": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Extensible custom gameplay components addressable via `has:<component>`.",
+          "type": "object"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaterialSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mesh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Unique entity identifier without leading `@`. Referenced via `@<name>`.",
+          "type": "string"
+        },
+        "net": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetEntitySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaceSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "transform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransformSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "FilterKindSpec": {
+      "enum": [
+        "low_pass",
+        "high_pass",
+        "band_pass"
+      ],
+      "type": "string"
+    },
+    "FilterSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff_hz": {
+          "format": "float",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/FilterKindSpec"
+        },
+        "q": {
+          "default": 0.7070000171661377,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "cutoff_hz"
+      ],
+      "type": "object"
+    },
+    "FmSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "depth_hz": {
+          "description": "Peak deviation in Hz.",
+          "format": "float",
+          "type": "number"
+        },
+        "rate_hz": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rate_hz",
+        "depth_hz"
+      ],
+      "type": "object"
+    },
+    "LevelBox": {
+      "additionalProperties": false,
+      "description": "Статический блок уровня (пол, ступень, стена).",
+      "properties": {
+        "center": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "half_extents": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "center",
+        "half_extents"
+      ],
+      "type": "object"
+    },
+    "MaterialSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "base_color": {
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "emissive": {
+          "default": null,
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "metallic": {
+          "default": 0.0,
+          "format": "float",
+          "type": "number"
+        },
+        "roughness": {
+          "default": 0.5,
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "MechanicSpec": {
+      "additionalProperties": false,
+      "description": "Declarative gameplay mechanic: trigger -> list of actions.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ActionSpec"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "trigger": {
+          "$ref": "#/$defs/TriggerSpec"
+        }
+      },
+      "required": [
+        "name",
+        "trigger",
+        "actions"
+      ],
+      "type": "object"
+    },
+    "MeshSpec": {
+      "description": "Visual mesh specification: procedural primitive, Sculta procedural model, or glTF asset.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "box",
+              "type": "string"
+            },
+            "size": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "sphere",
+              "type": "string"
+            },
+            "radius": {
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "height": {
+              "format": "float",
+              "type": "number"
+            },
+            "kind": {
+              "const": "cylinder",
+              "type": "string"
+            },
+            "radius": {
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "height"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "capsule",
+              "type": "string"
+            },
+            "length": {
+              "format": "float",
+              "type": "number"
+            },
+            "radius": {
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "length"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "plane",
+              "type": "string"
+            },
+            "size": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "asset": {
+              "default": "",
+              "description": "Sculta asset URI starting with `sculta:`, e.g. `sculta:assets/hero.sculta`.\nMay also reference a ready `.glb` (`sculta:assets/hero.glb`). Optional when `script` is set.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sculta",
+              "type": "string"
+            },
+            "lod": {
+              "default": null,
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "options": {
+              "description": "Optional `sculta eval` options (`dialect`, `unit`, `pivot`, `strict`, `smooth`, `critique`, `scene`, `final_part_only`)."
+            },
+            "params": {
+              "additionalProperties": {
+                "format": "float",
+                "type": "number"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "script": {
+              "description": "Inline Sculta-Pipe script source (alternative to `asset`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "gltf",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MotionSpec": {
+      "description": "Движение состояния.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Один клип с множителем скорости.",
+          "properties": {
+            "clip": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "clip",
+              "type": "string"
+            },
+            "speed": {
+              "default": 1.0,
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "clip"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Линейное смешивание соседних клипов по параметру (blend space 1D).",
+          "properties": {
+            "kind": {
+              "const": "blend1d",
+              "type": "string"
+            },
+            "parameter": {
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/BlendPointSpec"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "parameter",
+            "points"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Позу задаёт внешняя система (например, ragdoll); граф выдаёт bind-позу.",
+          "properties": {
+            "kind": {
+              "const": "external",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NetAuthority": {
+      "enum": [
+        "server",
+        "client_predicted",
+        "local_only"
+      ],
+      "type": "string"
+    },
+    "NetEntitySpec": {
+      "additionalProperties": false,
+      "description": "Declarative networking annotation on an entity (maps to `gera-net` / `bevy_replicon`).",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/NetAuthority"
+        },
+        "interpolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetInterpolation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sync": {
+          "items": {
+            "$ref": "#/$defs/NetSyncField"
+          },
+          "type": "array"
+        },
+        "tick_rate_hz": {
+          "default": null,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sync",
+        "authority"
+      ],
+      "type": "object"
+    },
+    "NetInterpolation": {
+      "enum": [
+        "none",
+        "linear",
+        "hermite"
+      ],
+      "type": "string"
+    },
+    "NetSyncField": {
+      "oneOf": [
+        {
+          "enum": [
+            "transform",
+            "velocity",
+            "state"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "custom": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PitchSweepSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "default": null,
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "to": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "type": "object"
+    },
+    "PlaceSpec": {
+      "additionalProperties": false,
+      "description": "Relational placement so AI agents avoid floating or intersecting objects.",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/AlignSpec",
+          "default": "center"
+        },
+        "offset": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "on": {
+          "description": "Target entity reference (e.g. `\"@floor\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "type": "object"
+    },
+    "RolloffSpec": {
+      "enum": [
+        "inverse",
+        "linear",
+        "none"
+      ],
+      "type": "string"
+    },
+    "ScenarioInput": {
+      "additionalProperties": false,
+      "description": "Событие ввода сценария (`axis` = [x, z] для `*.move`).",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "axis": {
+          "default": null,
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "pressed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "action"
+      ],
+      "type": "object"
+    },
+    "SfxLayerSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "adsr": {
+          "$ref": "#/$defs/AdsrSpec",
+          "default": {
+            "attack": 0.004999999888241291,
+            "decay": 0.05000000074505806,
+            "release": 0.10000000149011612,
+            "sustain": 0.699999988079071
+          }
+        },
+        "delay": {
+          "default": 0.0,
+          "description": "Start offset in seconds.",
+          "format": "float",
+          "type": "number"
+        },
+        "duration": {
+          "default": 0.25,
+          "description": "Layer duration in seconds.",
+          "format": "float",
+          "type": "number"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilterSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FmSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Vibrato / frequency modulation."
+        },
+        "frequency": {
+          "default": 440.0,
+          "format": "float",
+          "type": "number"
+        },
+        "gain": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "generator": {
+          "$ref": "#/$defs/WaveformSpec",
+          "default": "sine"
+        },
+        "pitch_sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PitchSweepSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Linear pitch glide from \"frequency\" to \"pitch_sweep.to\" over \"pitch_sweep.time\" seconds."
+        }
+      },
+      "type": "object"
+    },
+    "SfxSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "bus": {
+          "default": "sfx",
+          "type": "string"
+        },
+        "gain": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/SfxLayerSpec"
+          },
+          "type": "array"
+        },
+        "max_distance": {
+          "default": 50.0,
+          "format": "float",
+          "type": "number"
+        },
+        "min_distance": {
+          "default": 1.0,
+          "format": "float",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rolloff": {
+          "$ref": "#/$defs/RolloffSpec",
+          "default": "inverse"
+        },
+        "spatial": {
+          "default": false,
+          "description": "Enable 3D positioning (distance attenuation + stereo panning) relative to the listener.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "layers"
+      ],
+      "type": "object"
+    },
+    "TransformSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "rotation_deg": {
+          "default": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "scale": {
+          "default": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "TransitionSpec": {
+      "additionalProperties": false,
+      "description": "Переход: проверяется в порядке объявления, первый подходящий срабатывает.",
+      "properties": {
+        "conditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConditionSpec"
+          },
+          "type": "array"
+        },
+        "duration_ticks": {
+          "default": 0,
+          "description": "Длительность плавного перехода в тиках.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "description": "Исходное состояние или `*` (из любого).",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "TriggerSpec": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "on_tick",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "on_input",
+              "type": "string"
+            },
+            "selector": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "on_contact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "on_near",
+              "type": "string"
+            },
+            "radius": {
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b",
+            "radius"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WaveformSpec": {
+      "enum": [
+        "sine",
+        "triangle",
+        "saw",
+        "square",
+        "white_noise",
+        "pink_noise"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Сценарий `gera character` (JSON).",
+  "properties": {
+    "audio": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AudioSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Звук (полное состояние аудио входит в GCP1)."
+    },
+    "fixed_hz": {
+      "default": 60,
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScenarioInput"
+      },
+      "type": "array"
+    },
+    "level": {
+      "items": {
+        "$ref": "#/$defs/LevelBox"
+      },
+      "type": "array"
+    },
+    "mechanics": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MechanicSpec"
+      },
+      "type": "array"
+    },
+    "runtime": {
+      "$ref": "#/$defs/CharacterRuntimeConfig",
+      "default": {
+        "characters": [
+          {
+            "entity": "hero",
+            "input_prefix": "hero"
+          }
+        ],
+        "controller": {
+          "air_control": 2.0,
+          "gravity": [
+            0.0,
+            -9.8100004196167,
+            0.0
+          ],
+          "half_height": 0.550000011920929,
+          "jump_speed": 5.5,
+          "max_iterations": 4,
+          "max_slope_deg": 46.0,
+          "move_speed": 4.0,
+          "radius": 0.3499999940395355,
+          "snap_distance": 0.25,
+          "step_height": 0.3199999928474426
+        },
+        "graph": null,
+        "ragdoll": {
+          "damping": 0.019999999552965164,
+          "friction": 0.6000000238418579,
+          "gravity": [
+            0.0,
+            -9.8100004196167,
+            0.0
+          ],
+          "substeps": 8
+        }
+      }
+    },
+    "seed": {
+      "default": 0,
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spawns": {
+      "description": "Персонажи: имя сущности → начальная позиция центра капсулы.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ticks",
+    "level",
+    "spawns"
+  ],
+  "title": "CharacterScenario",
+  "type": "object"
+}

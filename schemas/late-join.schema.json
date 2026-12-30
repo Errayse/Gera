@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "LateJoinClientReport": {
+      "description": "Итог клиента.",
+      "properties": {
+        "final_hash": {
+          "type": "string"
+        },
+        "final_tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "joined_at_tick": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peer": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stats": true
+      },
+      "required": [
+        "peer",
+        "joined_at_tick",
+        "final_tick",
+        "final_hash",
+        "stats"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Отчёт `gera late-join`.",
+  "properties": {
+    "clients": {
+      "items": {
+        "$ref": "#/$defs/LateJoinClientReport"
+      },
+      "type": "array"
+    },
+    "desyncs": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "elapsed_ms": {
+      "format": "double",
+      "type": "number"
+    },
+    "fragments_resent": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "inputs_forwarded": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "join_tick": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "nacks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "server_hash": {
+      "type": "string"
+    },
+    "server_transport": true,
+    "snapshot_bytes": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "snapshot_fragments": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "snapshot_tick": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "synced": {
+      "type": "boolean"
+    },
+    "ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transport": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "transport",
+    "ticks",
+    "join_tick",
+    "snapshot_tick",
+    "snapshot_bytes",
+    "snapshot_fragments",
+    "nacks",
+    "fragments_resent",
+    "server_hash",
+    "clients",
+    "inputs_forwarded",
+    "desyncs",
+    "synced",
+    "server_transport",
+    "elapsed_ms"
+  ],
+  "title": "LateJoinReport",
+  "type": "object"
+}

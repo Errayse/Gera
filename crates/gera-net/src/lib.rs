@@ -3,6 +3,7 @@ pub mod client;
 pub mod interest;
 pub mod rollback;
 pub mod server;
+pub mod session;
 pub mod sim;
 pub mod transport;
 

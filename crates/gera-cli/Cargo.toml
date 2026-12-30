@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 schemars.workspace = true
 clap.workspace = true
+gera-character = { path = "../gera-character" }
 gera-core = { path = "../gera-core" }
 gera-ecs = { path = "../gera-ecs" }
 gera-headless = { path = "../gera-headless" }

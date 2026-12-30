@@ -111,6 +111,18 @@ pub trait AppExtension: Any + Send + Sync + 'static {
             "расширение не поддерживает сетевые изменения ассетов".to_owned(),
         ))
     }
+    /// Закодировать состояние расширения для бинарной контрольной точки GCP1.
+    fn encode_checkpoint(&self, _checkpoint: &ExtensionCheckpoint) -> Result<Vec<u8>, GeraError> {
+        Err(GeraError::Unified(
+            "расширение не поддерживает бинарные контрольные точки".to_owned(),
+        ))
+    }
+    /// Декодировать состояние расширения из GCP1.
+    fn decode_checkpoint(&self, _bytes: &[u8]) -> Result<ExtensionCheckpoint, GeraError> {
+        Err(GeraError::Unified(
+            "расширение не поддерживает бинарные контрольные точки".to_owned(),
+        ))
+    }
     fn carry_timeline(
         &mut self,
         _later: Arc<dyn Any + Send + Sync>,

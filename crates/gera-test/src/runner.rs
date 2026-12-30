@@ -668,6 +668,19 @@ fn evaluate_assert(
                 message,
             })
         }
+        TestAssertSpec::GpuDrivenFrame { .. }
+        | TestAssertSpec::CharacterDeterministic { .. }
+        | TestAssertSpec::ReplayVerified { .. }
+        | TestAssertSpec::LateJoinSynced { .. } => {
+            let (kind, passed, message) =
+                crate::phase15::evaluate(spec).map_err(crate::TestError::Execution)?;
+            Ok(AssertOutcome {
+                index,
+                kind: kind.to_owned(),
+                passed,
+                message,
+            })
+        }
         TestAssertSpec::ImageMatchesReference {
             reference_png,
             width,

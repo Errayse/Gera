@@ -990,7 +990,33 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                 }
             }
             TestAssertSpec::HotReloadDeterministic { .. } => {}
-            TestAssertSpec::UnifiedRollbackDeterministic { .. } => {}
+            TestAssertSpec::UnifiedRollbackDeterministic { .. }
+            | TestAssertSpec::CharacterDeterministic { .. }
+            | TestAssertSpec::ReplayVerified { .. } => {}
+            TestAssertSpec::GpuDrivenFrame { grid, .. } => {
+                if grid.is_some_and(|g| g == 0 || g > 64) {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.grid"),
+                        "gpu_driven_frame grid must be in 1..=64",
+                        None,
+                    );
+                }
+            }
+            TestAssertSpec::LateJoinSynced { ticks, join_tick, .. } => {
+                if let (Some(t), Some(j)) = (ticks, join_tick)
+                    && (*j == 0 || j >= t)
+                {
+                    push_err(
+                        &mut diags,
+                        "E_INVALID_TEST_SPEC",
+                        format!("{base}.join_tick"),
+                        "late_join_synced join_tick must be in 1..ticks",
+                        None,
+                    );
+                }
+            }
             TestAssertSpec::ClusterCullingConservative { backend, .. } => {
                 if let Some(b) = backend
                     && !matches!(b.as_str(), "auto" | "gpu" | "cpu")

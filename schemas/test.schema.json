@@ -664,6 +664,142 @@
           ]
         },
         {
+          "description": "GPU-driven кадр большого мира: GPU-отсечение без потерь кластеров, Hi-Z на GPU, косвенная\nрастеризация в VisBuffer и замеряемые кадры без обязательного чтения GPU→CPU.",
+          "type": "object",
+          "properties": {
+            "detail": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            },
+            "grid": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "gpu_driven_frame"
+            },
+            "min_instances": {
+              "type": "integer",
+              "format": "uint",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Персонаж (контроллер + анимационный граф + ragdoll) даёт одинаковый SHA-256 при двойном прогоне.",
+          "type": "object",
+          "properties": {
+            "expected_sha256": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "character_deterministic"
+            },
+            "min_jumps": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "require_ragdoll": {
+              "type": "boolean",
+              "default": false
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Реплей GRP1 и возобновление из бинарной точки GCP1 (со звуком) совпадают по хэшам каждого тика.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "replay_verified"
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Поздний вход по UDP loopback: снимок GLJ1 + фрагменты GFR1/GNK1, клиенты сходятся с сервером.",
+          "type": "object",
+          "properties": {
+            "join_tick": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "late_join_synced"
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "ticks": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.",
           "type": "object",
           "properties": {

@@ -247,6 +247,9 @@ impl McpServer {
             "gera_virtual_geometry" => crate::phase13::virtual_geometry(args),
             name @ ("gera_unified" | "gera_live" | "gera_live_assets" | "gera_live_trace"
             | "gera_clusters") => crate::phase14::call(&mut self.live_sessions, name, args),
+            name @ ("gera_gpu_frame" | "gera_character" | "gera_replay" | "gera_late_join") => {
+                crate::phase15::call(name, args)
+            }
             other => {
                 return JsonRpcResponse::err(
                     id,

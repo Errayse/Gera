@@ -346,6 +346,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gera-character"
+version = "0.2.0"
+dependencies = [
+ "gera-anim",
+ "gera-assets",
+ "gera-core",
+ "gera-jobs",
+ "gera-math",
+ "gera-physics",
+ "gera-schema",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gera-cli"
 version = "0.2.0"
 dependencies = [
@@ -353,6 +369,7 @@ dependencies = [
  "gera-anim",
  "gera-assets",
  "gera-audio",
+ "gera-character",
  "gera-core",
  "gera-ecs",
  "gera-headless",
@@ -484,10 +501,12 @@ dependencies = [
 name = "gera-net"
 version = "0.2.0"
 dependencies = [
+ "gera-character",
  "gera-core",
  "gera-scene",
  "gera-schema",
  "rand_chacha",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror",
@@ -581,6 +600,7 @@ version = "0.2.0"
 dependencies = [
  "gera-anim",
  "gera-assets",
+ "gera-character",
  "gera-core",
  "gera-inspect",
  "gera-math",

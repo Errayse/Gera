@@ -9,6 +9,7 @@ description = "Deterministic headless procedural audio engine for Gera: SoA voic
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
