@@ -1,7 +1,10 @@
 pub mod bitpack;
 pub mod client;
+pub mod crypto;
 pub mod interest;
+pub mod net_character;
 pub mod rollback;
+pub mod secure;
 pub mod server;
 pub mod session;
 pub mod sim;

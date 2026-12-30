@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Аргументы `gera open-world` / gera_open_world.",
+  "properties": {
+    "detail": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "dir": {
+      "default": null,
+      "description": "Каталог для .gpk (по умолчанию — временный каталог ОС).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "frames": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "full": {
+      "default": false,
+      "type": "boolean"
+    },
+    "gpu_page_slots": {
+      "default": null,
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "memory_bytes": {
+      "default": null,
+      "description": "Бюджет CPU-памяти страниц, байт.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "start": {
+      "default": null,
+      "description": "Стартовая мировая координата [x, z], м (по умолчанию [1e7, -3e6]).",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "step": {
+      "default": null,
+      "description": "Шаг камеры за кадр, м.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "timed_frames": {
+      "default": null,
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "OpenWorldArgs",
+  "type": "object"
+}

@@ -26,7 +26,8 @@
 - **Этап 13** *(29.12.2026)* — **Хот-релоад, детерминированный скриптинг (`gera-script`) и виртуальная геометрия**: транзакционное обновление сцен, UI, скриптов и .gpk на границе тика, регистровая ВМ Q32.32 с топливом, DAG кластерных LOD и стриминг страниц поверх Visibility Buffer, 15 MCP-инструментов.
 - **Этап 14** *(29.12.2026)* — **Единый рантайм, live-инспекция и GPU-культинг виртуальной геометрии**: скрипты, hot-reload и XPBD в одном GeraApp, сетевой rollback, контрольные точки, трассировка и пауза через MCP, запечённые DAG кластеров в .gpk, асинхронная загрузка и двухпроходное WGSL-отсечение.
   - **Этап 15** *(30.12.2026)* — **Полностью GPU-driven виртуальный рендер и игровой персонаж**: Hi-Z на GPU, GPU-отсечение подаёт косвенные аргументы прямо в растр Visibility Buffer (0 байт readback в кадре), стриминг страниц DAG по GPU-обратной связи с единым бюджетом, детерминированный контроллер-капсула + анимационный граф + XPBD-ragdoll (`gera-character`) в едином rollback, бинарные точки GCP1 со звуком, реплеи GRP1, поздний вход по UDP (GLJ1/GFR1/GNK1), 24 MCP-инструмента.
-- **Следующий этап:** **Этап 15** — Полностью GPU-driven виртуальный рендер и игровой персонаж.
+  - **Этап 16** *(30.12.2026)* — **GPU-выбор LOD, реальный открытый мир и сетевой персонаж**: LOD-срез DAG выбирается на GPU поуровневым обходом BVH групп (0 несовпадений с CPU-эталоном, без CPU-списка кандидатов), сжатые страницы .gpk читаются с диска по GPU-обратной связи в бюджете памяти, тайлы с Floating Origin на 1e7 м, ragdoll из твёрдых тел со swing/twist и записью позы, IK стоп, толкание тел, два сетевых персонажа по сети с 10 % потерь (ChaCha20-Poly1305, задержка ввода по RTT, интерполяция, ресинк) без рассинхронизации, 28 MCP-инструментов.
+- **Следующий этап:** **Этап 17** — реальная сеть (X25519, UDP с потерями, 4+ игрока), открытый мир с реальными ассетами и асинхронным I/O, ragdoll ↔ динамика (план — `spec/02-roadmap.md`).
 
 ---
 
@@ -541,7 +542,68 @@ GPU — llvmpipe (LLVM 19.1.7, Vulkan).
 - GCP1 не хранит накопленную WAV-запись; продолжение синтеза бит-в-бит.
 - Поздний вход проверен на UDP loopback, без шифрования и аутентификации.
 
-План Этапа 16 — в `spec/02-roadmap.md`.
+Большинство этих ограничений снято в Этапе 16 (см. ниже).
+
+## GPU-выбор LOD, открытый мир, ragdoll и сетевой персонаж (Этап 16)
+
+### Архитектура
+- **GPU-LOD** (`crates/gera-render/src/gpu_driven/lod.rs`, `shaders/gpu_lod.wgsl`): `LodHierarchy` — группы DAG с монотонными ошибками/сферами и BVH (BRANCH 4); `GpuLodStage` кодирует `cs_clear → cs_seed → (cs_prepare → cs_traverse) × уровни` через `dispatch_workgroups_indirect` перед отсечением Этапа 15, кандидаты пишутся прямо в GPU-буфер. `PagePool` — фиксированный пул GPU-слотов страниц, `GpuDrivenScene::set_gpu_lod / sync_gpu_lod_pages`. В режиме проверки — CPU-эталон `GpuLodData::reference` и сравнение `GpuLodCheck` (несовпадения, borderline, нарушения среза).
+- **Открытый мир** (`gera-assets::open_world`, `gera-stream::tiles`, `gera-render::virtual_geometry::compress`): GVGZ-сжатие страниц (shuffle + дельта + LZ77 в стиле LZ4), .gpk на диске, file-backed DAG, `WorldTiles` с Floating Origin; `run_open_world` ходит камерой по координатам ~1e7 м, пересобирает набор GPU-LOD при смене тайлов/origin.
+- **Персонаж** (`gera-physics::rigid_ragdoll`, `gera-anim::ik`, `gera-physics::push_dynamic_bodies`): `RigidRagdoll` (XPBD твёрдых тел, ball-socket + swing/twist, запись позы), `solve_two_bone_ik` + `humanoid_leg_chains` (IK стоп), толкание динамических тел. Метрики — `CharacterRunReport::phase16`.
+- **Сеть** (`gera-net::crypto`, `::secure`, `::net_character`): ChaCha20-Poly1305/HChaCha20 (RFC 8439), `SecureTransport<T>` (PSK-рукопожатие, ключи направлений, анти-повтор), `run_net_character` — задержка ввода по RTT, ввод с seq и подтверждениями, интерполяция удалённых персонажей, ресинк по GLJ1.
+
+### Команды
+```bash
+gera gpu-lod --grid 24 --timed-frames 10 --gpu-page-slots 256
+gera open-world --frames 24 --memory-bytes 524288
+gera ragdoll --scenario examples/phase16_demo/character.json
+gera net-character --ticks 360 --loss-pct 10 --latency-ticks 3 --jitter-ticks 2
+gera test examples/phase16_demo/demo.test.json --json
+gera bench --phase16
+```
+MCP: `gera_gpu_lod`, `gera_open_world`, `gera_ragdoll`, `gera_net_character` (всего **28 инструментов**). Ассерты: `gpu_lod_exact`, `open_world_streamed`, `ragdoll_within_limits`, `net_character_synced`. Схемы: `schemas/gpu-lod.schema.json`, `open-world.schema.json`, `net-character.schema.json` (всего **18**).
+
+### Новые сигнатуры
+| Сигнатура | Назначение |
+|---|---|
+| GVGZ | сжатая страница DAG (shuffle + дельта + LZ77) |
+| GSH1 / GSW1 | рукопожатие PSK: nonce клиента + тег / nonce сервера + тег |
+| GSE1 | зашифрованный пакет: seq + ChaCha20-Poly1305 |
+| GPI1 / GPO1 | пинг/понг для замера RTT |
+| GNI1 / GIA1 | ввод клиента с seq и задержкой / подтверждение ввода |
+| GCS1 / GRS1 | позиции персонажей для интерполяции / запрос ресинка |
+
+### Замеры (Release, Этап 16)
+- **180 тестов зелёные, 0 упавших, 1 ignored** (+17 к Этапу 15), **0 предупреждений clippy**, **28 MCP-инструментов**, **18 схем**, **0 пакетов Bevy**, **166 пакетов** в Cargo.lock (**0 новых зависимостей**), release-бинарник 30 439 288 байт. Демо `examples/phase16_demo/demo.test.json` — **PASS (4/4 ассерта)**.
+
+GPU — llvmpipe (LLVM 19.1.7, Vulkan).
+
+| Измерение (Release) | Результат |
+|---|---|
+| GPU-LOD, 576 экземпляров: уровней BVH / узлов / слотов | 4 / 89 / 44 352 |
+| GPU-LOD против CPU-эталона: несовпадений / borderline / нарушений среза / потеряно | 0 / 0 / 0 / 0 |
+| Кадр без readback, медиана 10 кадров: GPU-LOD (2 прогона) / CPU-LOD Этапа 15 | 19.61 и 24.09 мс / 20.63 мс, 0 байт GPU→CPU |
+| Сжатие страниц: до → после / коэффициент / декодирование | 186 318 → 101 742 Б / 0.546 / 246.9–252.8 МБ/с |
+| Открытый мир, 26 кадров: страниц и байт с диска / пик памяти / бюджет | 15 / 90 873 Б / 204 372 Б / 524 288 Б |
+| Сдвиги origin / пересборки GPU-LOD (медиана) / тайлы загр./выгр. | 3 / 7 (6.93 мс) / 43 / 23 |
+| Ошибка позиции на 1e7 м: Floating Origin / наивный f32 | 3.7e-6 м / 0.499 м |
+| Ragdoll: шарниры / превышение swing / twist / ошибка записанной позы | 0.011 м / 0.034 рад / 0.015 рад / 0.017 м |
+| IK стоп: решений / макс. ошибка | 1 256 / 9.0e-7 м |
+| Тик персонажей (IK + ragdoll твёрдых тел): 2 / 32 | 77.6 / 276.1 мкс |
+| Сеть 360 тиков, 3±2 тика, 10 % потерь: задержка ввода / интерполяция | 6 / 7 тиков (RTT 6–10) |
+| Потеряно пакетов / неожиданных рассинхронизаций / ресинк | 390–393 / 0 / 22–28 тиков (снимок ~42 КБ) |
+| Ошибка удалённого персонажа: интерполяция / предсказание «как есть» | 0.0083 и 0.035 м / 0.17 и 0.27 м |
+| ChaCha20-Poly1305, пакеты 1 КБ: шифрование / расшифрование | 278 / 285 МБ/с |
+
+Двойные запуски: `gera open-world` — run_hash `31cca3bdf9d4ad5d` оба раза; `gera net-character` — run_hash `bf4540da98880bf4`, хэш сервера и обоих клиентов `d07a765eea41a577`; `gera ragdoll` — SHA-256 GCP1 `498d2979f4ddaeb0c3fa257638c6023fe31ec8124ee6d4a34750cb396cecc2fc`; `gera gpu-lod --grid 12` — хэши проходов `3dbc62b221c9b1ff` = `3dbc62b221c9b1ff`.
+
+### Ограничения
+- Обход GPU-LOD поуровневый (проходов = глубина BVH), без отсечения поддеревьев по Hi-Z.
+- Открытый мир — процедурные тайлы из 2 DAG, синхронное чтение страниц, вытеснение при бюджете 512 КБ не понадобилось.
+- Ragdoll не взаимодействует с динамическими телами; ящики демо без гравитации (в ядре нет столкновений dynamic ↔ static для AABB).
+- Сеть: только PSK, без обмена ключами; криптография без внешнего аудита; ресинк — полный снимок; проверено на симулированной сети, не на реальном UDP с потерями.
+
+План Этапа 17 — в `spec/02-roadmap.md`.
 
 ## Документация и исследования
 
@@ -553,9 +615,10 @@ GPU — llvmpipe (LLVM 19.1.7, Vulkan).
 - `research/11-phase9-deterministic-netcode-and-mcp.md` — детерминированный мультиплеер (`gera-net`) и AI-native MCP-сервер (`gera-mcp`).
 - `research/12-phase10-zero-copy-assets-gpk.md` — zero-copy конвейер ассетов `.gpk` v1 (`gera-assets`), сравнение с `rkyv`/`mmap`, FlatBuffers и Cap'n Proto.
 - `research/13-phase11-anim-and-ui.md` — исследование SoA-скелетной анимации (ozz, ACL, LBS vs DQS, GPU compute) и AI-native UI (Taffy, Clay, egui, Xilem/Masonry, AccessKit).
+- `research/18-phase16-gpu-lod-open-world-net-character.md` — GPU-выбор LOD-среза (поуровневый обход BVH групп), сжатие страниц и Floating Origin, XPBD ragdoll со swing/twist и IK, ChaCha20-Poly1305, задержка ввода, интерполяция и ресинк.
 - `research/17-phase15-gpu-driven-character-late-join.md` — GPU Hi-Z и косвенный растр, стриминг по обратной связи, контроллер персонажа, анимационный граф, ragdoll, GCP1/GRP1, поздний вход.
 - `spec/01-architecture.md` — актуальная слоистая архитектура v0.2 (Zero-Bevy).
 - `research/14-phase12-nav-visbuffer-ddgi.md` — исследование навигации (Recast/heightfield, A* + funnel, ORCA/RVO2), Visibility Buffer (`R32Uint` PVP vs 64-bit atomics) и DDGI (Majercik 2019).
-- `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–15 с критериями готовности (DoD).
+- `spec/02-roadmap.md` — актуальная дорожная карта этапов 1–17 с критериями готовности (DoD).
 - `research/15-phase13-hotreload-script-virtual-geometry.md` — исследование DAG кластерных LOD, детерминированных скриптовых ВМ и транзакционного hot-reload.
 - `research/16-phase14-unified-runtime-live-inspect-gpu-culling.md` — исследование единого детерминированного рантайма, live-инспекции, запекания DAG и GPU-отсечения кластеров.

@@ -15,6 +15,12 @@ pub struct LevelBox {
     pub name: String,
     pub center: [f32; 3],
     pub half_extents: [f32; 3],
+    /// Динамическое тело (персонаж может его толкать, Этап 16).
+    #[serde(default)]
+    pub dynamic: bool,
+    /// Масса динамического тела, кг (по умолчанию — объём × 200 кг/м³).
+    #[serde(default)]
+    pub mass: Option<f32>,
 }
 
 /// Событие ввода сценария (`axis` = [x, z] для `*.move`).
@@ -66,6 +72,8 @@ pub fn demo_scenario() -> CharacterScenario {
         name: name.to_owned(),
         center,
         half_extents: half,
+        dynamic: false,
+        mass: None,
     };
     let i = |tick: u64, action: &str, pressed: bool, axis: Option<[f32; 2]>| ScenarioInput {
         tick,
@@ -101,6 +109,13 @@ pub fn demo_scenario() -> CharacterScenario {
             b("step", [0.0, 0.15, -3.0], [2.0, 0.15, 0.5]),
             b("ramp_block", [3.0, 0.3, -6.0], [1.0, 0.3, 1.0]),
             b("wall", [0.0, 1.0, -9.0], [4.0, 1.0, 0.5]),
+            LevelBox {
+                name: "crate".to_owned(),
+                center: [2.4, 0.3, 2.0],
+                half_extents: [0.3, 0.3, 0.3],
+                dynamic: true,
+                mass: Some(12.0),
+            },
         ],
         spawns: vec![
             ("hero".to_owned(), [0.0, 0.9, 0.0]),
@@ -131,9 +146,17 @@ pub fn create_app(s: &CharacterScenario) -> Result<GeraApp, GeraError> {
         ..GeraConfig::default()
     })?;
     for b in &s.level {
+        let mut components = std::collections::BTreeMap::new();
+        if let Some(m) = b.mass {
+            components.insert("mass".to_owned(), serde_json::json!(m));
+        }
         app.spawn_entity(EntitySpawn {
             name: b.name.clone(),
-            tags: vec!["level".to_owned()],
+            tags: vec![if b.dynamic { "prop" } else { "level" }.to_owned()],
+            dynamic: b.dynamic,
+            // Простой реквизит: без гравитации (опору даёт пол), движется только от толчков.
+            gravity_scale: if b.dynamic { 0.0 } else { 1.0 },
+            components,
             transform: Transform3d {
                 position: b.center,
                 ..Transform3d::default()
@@ -215,6 +238,9 @@ pub struct CharacterRunReport {
     /// Возобновление из бинарной точки середины прогона дало тот же итоговый хэш.
     pub mid_resume_matched: bool,
     pub mid_checkpoint_tick: u64,
+    /// IK ног, обратная запись позы ragdoll и толкание тел (Этап 16).
+    #[serde(default)]
+    pub phase16: crate::runtime::Phase16Stats,
 }
 
 /// Артефакты прогона: итоговая точка GCP1 и реплей GRP1.
@@ -274,6 +300,7 @@ pub fn run_scenario(s: &CharacterScenario) -> Result<(CharacterRunReport, Charac
         .count();
     if let Some(rt) = CharacterRuntime::get(&app) {
         let st = rt.state();
+        rep.phase16 = rt.stats;
         rep.characters = st.slots.len();
         for sl in &st.slots {
             rep.jumps += sl.jumps;

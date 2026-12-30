@@ -36,6 +36,10 @@ pub struct RagdollConfig {
     pub gravity: [f32; 3],
     pub friction: f32,
     pub damping: f32,
+    /// Swing-лимит суставов ragdoll на твёрдых телах, градусы (Этап 16).
+    pub swing_deg: f32,
+    /// Twist-лимит (±), градусы.
+    pub twist_deg: f32,
 }
 
 impl Default for RagdollConfig {
@@ -45,6 +49,8 @@ impl Default for RagdollConfig {
             gravity: [0.0, -9.81, 0.0],
             friction: 0.6,
             damping: 0.02,
+            swing_deg: 50.0,
+            twist_deg: 30.0,
         }
     }
 }

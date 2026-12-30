@@ -57,6 +57,14 @@
         "null"
       ]
     },
+    "png": {
+      "default": null,
+      "description": "Записать PNG с раскраской VisBuffer последнего проверенного кадра.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "timed_frames": {
       "default": null,
       "description": "Замеряемые кадры без чтения GPU→CPU.",

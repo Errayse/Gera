@@ -1004,6 +1004,17 @@ pub fn validate_test(test: &TestSpec) -> ValidationReport {
                     );
                 }
             }
+            TestAssertSpec::GpuLodExact { grid, .. } => {
+                if grid.is_some_and(|g| g == 0 || g > 64) {
+                    push_err(&mut diags, "E_INVALID_TEST_SPEC", format!("{base}.grid"), "gpu_lod_exact grid must be in 1..=64", None);
+                }
+            }
+            TestAssertSpec::OpenWorldStreamed { .. } | TestAssertSpec::RagdollWithinLimits { .. } => {}
+            TestAssertSpec::NetCharacterSynced { loss_pct, .. } => {
+                if loss_pct.is_some_and(|l| !(0.0..=50.0).contains(&l)) {
+                    push_err(&mut diags, "E_INVALID_TEST_SPEC", format!("{base}.loss_pct"), "net_character_synced loss_pct must be in 0..=50", None);
+                }
+            }
             TestAssertSpec::LateJoinSynced { ticks, join_tick, .. } => {
                 if let (Some(t), Some(j)) = (ticks, join_tick)
                     && (*j == 0 || j >= t)

@@ -800,6 +800,137 @@
           ]
         },
         {
+          "description": "GPU-выбор LOD-среза (Этап 16): срез на GPU бит-в-бит совпадает с CPU-эталоном.",
+          "type": "object",
+          "properties": {
+            "gpu_page_slots": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            },
+            "grid": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "gpu_lod_exact"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Открытый мир (Этап 16): страницы DAG читаются с диска (.gpk, сжатые) по GPU-обратной\nсвязи в пределах бюджета памяти, тайлы с Floating Origin.",
+          "type": "object",
+          "properties": {
+            "frames": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": null,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "open_world_streamed"
+            },
+            "memory_bytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Ragdoll (Этап 16): шарниры и пределы swing/twist в допуске, поза записывается в скелет.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ragdoll_within_limits"
+            },
+            "max_anchor_error": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "default": null
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Сетевой персонаж (Этап 16): два персонажа по сети с потерями, шифрование, ресинк, без рассинхронизации.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "net_character_synced"
+            },
+            "loss_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "float",
+              "default": null
+            },
+            "scenario": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "ticks": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "default": null,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.",
           "type": "object",
           "properties": {

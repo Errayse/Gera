@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "NetCharacterClientReport": {
+      "properties": {
+        "character": {
+          "type": "string"
+        },
+        "confirmed_until": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "desyncs_detected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duplicate_inputs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "final_hash": {
+          "type": "string"
+        },
+        "input_delay": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "inputs_resent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "inputs_sent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "interp_delay_ticks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "interp_max_error": {
+          "format": "float",
+          "type": "number"
+        },
+        "interp_mean_error": {
+          "format": "float",
+          "type": "number"
+        },
+        "interp_samples": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "interp_starved": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "late_inputs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "peer": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_remote_max_error": {
+          "format": "float",
+          "type": "number"
+        },
+        "resimulated_ticks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resync_ticks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resyncs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rollbacks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rtt_samples": {
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "secure": {
+          "$ref": "#/$defs/SecureStats"
+        },
+        "snapshot_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stale_snapshots": {
+          "description": "Устаревшие снимки GLJ1 (дошли позже окна предсказания) — отброшены.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "peer",
+        "character",
+        "rtt_samples",
+        "input_delay",
+        "interp_delay_ticks",
+        "inputs_sent",
+        "inputs_resent",
+        "late_inputs",
+        "duplicate_inputs",
+        "rollbacks",
+        "resimulated_ticks",
+        "desyncs_detected",
+        "resyncs",
+        "resync_ticks",
+        "snapshot_bytes",
+        "stale_snapshots",
+        "interp_samples",
+        "interp_starved",
+        "interp_max_error",
+        "interp_mean_error",
+        "predicted_remote_max_error",
+        "confirmed_until",
+        "final_hash",
+        "secure"
+      ],
+      "type": "object"
+    },
+    "SecureStats": {
+      "properties": {
+        "auth_failures": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "handshakes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hellos_sent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "no_session_dropped": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "overhead_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "packets_opened": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "packets_sealed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replays_dropped": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "handshakes",
+        "hellos_sent",
+        "packets_sealed",
+        "packets_opened",
+        "auth_failures",
+        "replays_dropped",
+        "no_session_dropped",
+        "overhead_bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "clients": {
+      "items": {
+        "$ref": "#/$defs/NetCharacterClientReport"
+      },
+      "type": "array"
+    },
+    "drain_ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "end_tick": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "forged_rejected": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fragments_resent": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "handshake_net_ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "injected_desyncs": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "jitter_ticks": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "latency_ticks": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ms_per_tick": {
+      "format": "double",
+      "type": "number"
+    },
+    "nacks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "network_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "network_packets_dropped": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "network_packets_duplicated": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "network_packets_sent": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "packet_loss_pct": {
+      "format": "float",
+      "type": "number"
+    },
+    "run_hash": {
+      "type": "string"
+    },
+    "server_hash": {
+      "type": "string"
+    },
+    "server_secure": {
+      "$ref": "#/$defs/SecureStats"
+    },
+    "synced": {
+      "type": "boolean"
+    },
+    "ticks": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unexpected_desyncs": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "wall_ms": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "ticks",
+    "end_tick",
+    "latency_ticks",
+    "jitter_ticks",
+    "packet_loss_pct",
+    "handshake_net_ticks",
+    "drain_ticks",
+    "clients",
+    "server_secure",
+    "forged_rejected",
+    "network_packets_sent",
+    "network_packets_dropped",
+    "network_packets_duplicated",
+    "network_bytes",
+    "nacks",
+    "fragments_resent",
+    "server_hash",
+    "injected_desyncs",
+    "unexpected_desyncs",
+    "synced",
+    "wall_ms",
+    "ms_per_tick",
+    "run_hash"
+  ],
+  "title": "NetCharacterReport",
+  "type": "object"
+}

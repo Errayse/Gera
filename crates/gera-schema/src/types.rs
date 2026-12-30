@@ -892,6 +892,37 @@ pub enum TestAssertSpec {
         #[serde(default)]
         join_tick: Option<u64>,
     },
+    /// GPU-выбор LOD-среза (Этап 16): срез на GPU бит-в-бит совпадает с CPU-эталоном.
+    GpuLodExact {
+        #[serde(default)]
+        grid: Option<u32>,
+        #[serde(default)]
+        gpu_page_slots: Option<usize>,
+    },
+    /// Открытый мир (Этап 16): страницы DAG читаются с диска (.gpk, сжатые) по GPU-обратной
+    /// связи в пределах бюджета памяти, тайлы с Floating Origin.
+    OpenWorldStreamed {
+        #[serde(default)]
+        frames: Option<u32>,
+        #[serde(default)]
+        memory_bytes: Option<usize>,
+    },
+    /// Ragdoll (Этап 16): шарниры и пределы swing/twist в допуске, поза записывается в скелет.
+    RagdollWithinLimits {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        max_anchor_error: Option<f32>,
+    },
+    /// Сетевой персонаж (Этап 16): два персонажа по сети с потерями, шифрование, ресинк, без рассинхронизации.
+    NetCharacterSynced {
+        #[serde(default)]
+        scenario: Option<String>,
+        #[serde(default)]
+        ticks: Option<u64>,
+        #[serde(default)]
+        loss_pct: Option<f32>,
+    },
     /// Render the reference VisBuffer+DDGI scene and compare against a golden PNG with SSIM/PSNR tolerances.
     ImageMatchesReference {
         reference_png: String,

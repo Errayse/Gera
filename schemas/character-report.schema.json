@@ -1,4 +1,71 @@
 {
+  "$defs": {
+    "Phase16Stats": {
+      "description": "Диагностика IK, ragdoll и толкания (накапливается за прогон).",
+      "properties": {
+        "ik_max_error": {
+          "description": "Максимальная ошибка эффектора IK, м.",
+          "format": "float",
+          "type": "number"
+        },
+        "ik_max_offset": {
+          "description": "Максимальная коррекция стопы по высоте, м.",
+          "format": "float",
+          "type": "number"
+        },
+        "ik_solves": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "push_impulse": {
+          "format": "float",
+          "type": "number"
+        },
+        "pushes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ragdoll_max_anchor_error": {
+          "description": "Максимальное расхождение шарниров ragdoll, м.",
+          "format": "float",
+          "type": "number"
+        },
+        "ragdoll_max_swing_excess": {
+          "format": "float",
+          "type": "number"
+        },
+        "ragdoll_max_twist_excess": {
+          "format": "float",
+          "type": "number"
+        },
+        "writeback_frames": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "writeback_max_error": {
+          "description": "Максимальное расхождение FK записанной позы с телами ragdoll, м.",
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ik_solves",
+        "ik_max_error",
+        "ik_max_offset",
+        "writeback_frames",
+        "writeback_max_error",
+        "ragdoll_max_swing_excess",
+        "ragdoll_max_twist_excess",
+        "ragdoll_max_anchor_error",
+        "pushes",
+        "push_impulse"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Отчёт прогона сценария (`gera character`).",
   "properties": {
@@ -74,6 +141,22 @@
     "mid_resume_matched": {
       "description": "Возобновление из бинарной точки середины прогона дало тот же итоговый хэш.",
       "type": "boolean"
+    },
+    "phase16": {
+      "$ref": "#/$defs/Phase16Stats",
+      "default": {
+        "ik_max_error": 0.0,
+        "ik_max_offset": 0.0,
+        "ik_solves": 0,
+        "push_impulse": 0.0,
+        "pushes": 0,
+        "ragdoll_max_anchor_error": 0.0,
+        "ragdoll_max_swing_excess": 0.0,
+        "ragdoll_max_twist_excess": 0.0,
+        "writeback_frames": 0,
+        "writeback_max_error": 0.0
+      },
+      "description": "IK ног, обратная запись позы ragdoll и толкание тел (Этап 16)."
     },
     "pose_hash": {
       "type": "string"

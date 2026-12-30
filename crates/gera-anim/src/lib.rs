@@ -13,6 +13,7 @@ pub mod clip;
 pub mod error;
 pub mod glb_import;
 pub mod graph;
+pub mod ik;
 pub mod gpk;
 pub mod inspect;
 pub mod quantize;
@@ -25,6 +26,7 @@ pub use clip::{
     procedural_chain_clip, procedural_walk_clip, procedural_wave_clip,
 };
 pub use error::AnimError;
+pub use ik::{IkResult, TwoBoneChain, chain_end, humanoid_leg_chains, solve_two_bone_ik};
 pub use glb_import::{GlbAnimBundle, import_glb_anim};
 pub use graph::{
     AnimGraph, AnimGraphSpec, AnimGraphState, AnimParamSpec, AnimStateSpec, BlendPointSpec,

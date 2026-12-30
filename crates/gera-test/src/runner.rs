@@ -681,6 +681,19 @@ fn evaluate_assert(
                 message,
             })
         }
+        TestAssertSpec::GpuLodExact { .. }
+        | TestAssertSpec::OpenWorldStreamed { .. }
+        | TestAssertSpec::RagdollWithinLimits { .. }
+        | TestAssertSpec::NetCharacterSynced { .. } => {
+            let (kind, passed, message) =
+                crate::phase16::evaluate(spec).map_err(crate::TestError::Execution)?;
+            Ok(AssertOutcome {
+                index,
+                kind: kind.to_owned(),
+                passed,
+                message,
+            })
+        }
         TestAssertSpec::ImageMatchesReference {
             reference_png,
             width,

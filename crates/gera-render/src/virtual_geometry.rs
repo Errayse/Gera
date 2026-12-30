@@ -1306,7 +1306,34 @@ impl ClusterDag {
             .pages
             .get(page)
             .ok_or_else(|| invalid(format!("нет страницы {page}")))?;
-        decode_page(&self.read_encoded(page)?, info)
+        let raw = compress::decompress_page(&self.read_encoded(page)?)
+            .map_err(|e| invalid(format!("страница {page}: {e}")))?;
+        decode_page(&raw, info)
+    }
+
+    /// Сжать страницы в памяти кодеком GVGZ (Этап 16). Хэш страниц не меняется:
+    /// он считается по распакованным байтам. Возвращает (байты до, байты после).
+    pub fn compress_pages(&mut self) -> Result<(usize, usize), RenderError> {
+        let mut pages = Vec::with_capacity(self.pages.len());
+        let (mut before, mut after) = (0usize, 0usize);
+        for p in 0..self.pages.len() {
+            let enc = self.read_encoded(p)?;
+            let raw = compress::decompress_page(&enc).map_err(|e| invalid(format!("страница {p}: {e}")))?;
+            let c = compress::compress_page(&raw);
+            before += raw.len();
+            after += c.len();
+            self.pages[p].encoded_bytes = c.len();
+            pages.push(c);
+        }
+        self.backing = Backing::Memory(Arc::new(pages));
+        Ok((before, after))
+    }
+
+    /// Сколько страниц хранится в сжатом виде.
+    pub fn compressed_pages(&self) -> usize {
+        (0..self.pages.len())
+            .filter(|&p| self.read_encoded(p).is_ok_and(|b| compress::is_compressed(&b)))
+            .count()
     }
 
     pub fn root_triangles(&self) -> u32 {
@@ -2192,3 +2219,5 @@ pub mod baked;
 pub mod async_stream;
 
 pub mod feedback;
+
+pub mod compress;

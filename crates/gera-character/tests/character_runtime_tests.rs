@@ -77,3 +77,17 @@ fn binary_state_roundtrip_and_corruption() {
     other.step_ticks(30);
     assert_eq!(other.unified_state_hash(), app.unified_state_hash());
 }
+
+#[test]
+fn phase16_foot_ik_ragdoll_writeback_and_push() {
+    let s = gera_character::demo_scenario();
+    let (rep, _) = gera_character::run_scenario(&s).unwrap();
+    let p = rep.phase16;
+    eprintln!("{p:?} replay={} resume={}", rep.replay_matched, rep.mid_resume_matched);
+    assert!(rep.replay_matched && rep.mid_resume_matched);
+    assert!(p.ik_solves > 0 && p.ik_max_error < 1e-3, "{p:?}");
+    assert!(p.writeback_frames > 0 && p.writeback_max_error < 0.02, "{p:?}");
+    assert!(p.ragdoll_max_swing_excess < 0.15 && p.ragdoll_max_twist_excess < 0.15, "{p:?}");
+    assert!(p.pushes > 0 && p.push_impulse > 0.0, "{p:?}");
+}
+

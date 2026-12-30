@@ -1,0 +1,31 @@
+{
+  "schema_version": "0.1",
+  "name": "phase16_demo_test",
+  "scene": "scene.json",
+  "seed": 16,
+  "fixed_hz": 60,
+  "ticks": 5,
+  "asserts": [
+    {
+      "kind": "gpu_lod_exact",
+      "grid": 6,
+      "gpu_page_slots": 12
+    },
+    {
+      "kind": "open_world_streamed",
+      "frames": 16,
+      "memory_bytes": 524288
+    },
+    {
+      "kind": "ragdoll_within_limits",
+      "scenario": "examples/phase16_demo/character.json",
+      "max_anchor_error": 0.03
+    },
+    {
+      "kind": "net_character_synced",
+      "scenario": "examples/phase16_demo/character.json",
+      "ticks": 320,
+      "loss_pct": 10
+    }
+  ]
+}

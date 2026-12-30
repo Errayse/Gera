@@ -27,6 +27,8 @@ pub enum AnimError {
     InvalidGlb(String),
     #[error("invalid animation graph: {0}")]
     InvalidGraph(String),
+    #[error("invalid IK chain: {0}")]
+    InvalidIk(String),
     #[error("GPU skinning error: {0}")]
     Gpu(String),
     #[error("JSON serialization error: {0}")]

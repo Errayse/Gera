@@ -5,16 +5,17 @@ use std::collections::BTreeMap;
 
 use gera_anim::{
     AnimClip, AnimGraph, AnimGraphSpec, AnimGraphState, Skeleton, compute_model_poses,
-    default_character_graph, pose_hash, procedural_humanoid, procedural_walk_clip,
-    procedural_wave_clip,
+    LocalPose, TwoBoneChain, default_character_graph, humanoid_leg_chains, pose_hash,
+    procedural_humanoid, procedural_walk_clip, procedural_wave_clip, solve_two_bone_ik,
 };
 use gera_core::binary::{BinReader, BinWriter, fnv64};
 use gera_core::unified::{AppExtension, ExtensionCheckpoint, ExtensionState, SimulationAccess};
 use gera_core::{ContactRecord, EmittedEvent, EntityCheckpoint, GeraApp, GeraError};
 use gera_math::{Quat, Vec3};
 use gera_physics::{
-    BodyDesc, BodyType, CharacterConfig, CharacterInput, CharacterState, ColliderShape, Joint,
-    JointKind, PhysicsWorld, Ragdoll, RagdollConfig, step_character,
+    BodyDesc, BodyType, CharacterConfig, CharacterInput, CharacterState, ColliderShape,
+    DynamicProxy, PhysicsWorld, RagdollBone, RagdollConfig, RigidRagdoll, SwingTwistJoint,
+    push_dynamic_bodies, step_character,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,10 @@ pub struct CharacterRuntimeConfig {
     /// Анимационный граф; по умолчанию `default_character_graph()`.
     pub graph: Option<AnimGraphSpec>,
     pub characters: Vec<CharacterSpec>,
+    /// IK ног по лучу вниз на статическую геометрию (Этап 16).
+    pub foot_ik: bool,
+    /// Масса персонажа для толкания динамических тел, кг (0 — не толкать).
+    pub push_mass: f32,
 }
 
 impl Default for CharacterRuntimeConfig {
@@ -52,6 +57,8 @@ impl Default for CharacterRuntimeConfig {
         Self {
             controller: CharacterConfig::default(),
             ragdoll: RagdollConfig::default(),
+            foot_ik: true,
+            push_mass: 80.0,
             graph: None,
             characters: vec![CharacterSpec {
                 entity: "hero".to_owned(),
@@ -69,7 +76,7 @@ pub struct CharacterSlot {
     pub prefix: String,
     pub controller: CharacterState,
     pub anim: AnimGraphState,
-    pub ragdoll: Option<Ragdoll>,
+    pub ragdoll: Option<RigidRagdoll>,
     pub pose_hash: u64,
     pub jumps: u32,
     pub landings: u32,
@@ -140,69 +147,65 @@ fn get_anim(r: &mut BinReader<'_>) -> Result<AnimGraphState, GeraError> {
     })
 }
 
-fn put_ragdoll(w: &mut BinWriter, g: &Ragdoll) {
-    w.uv(g.positions.len() as u64);
-    for i in 0..g.positions.len() {
-        w.f32s(&g.positions[i]);
-        w.f32s(&g.velocities[i]);
-        w.f32(g.radii[i]);
-        w.f32(g.inv_masses[i]);
+fn put_ragdoll(w: &mut BinWriter, g: &RigidRagdoll) {
+    w.uv(g.bones.len() as u64);
+    for b in &g.bones {
+        w.f32s(&b.position);
+        w.f32s(&b.rotation);
+        w.f32s(&b.velocity);
+        w.f32s(&b.angular_velocity);
+        w.f32(b.inv_mass);
+        w.f32(b.inv_inertia);
+        w.f32(b.radius);
     }
     w.uv(g.joints.len() as u64);
     for j in &g.joints {
-        w.uv(j.a as u64);
-        w.uv(j.b as u64);
-        w.f32(j.compliance);
-        match j.kind {
-            JointKind::BallSocket { rest } => {
-                w.u8(0);
-                w.f32(rest);
-            }
-            JointKind::DistanceRange { min, max } => {
-                w.u8(1);
-                w.f32(min);
-                w.f32(max);
-            }
-        }
+        w.uv(j.parent as u64);
+        w.uv(j.child as u64);
+        w.f32s(&j.anchor);
+        w.f32s(&j.axis_parent);
+        w.f32s(&j.axis_child);
+        w.f32s(&j.ref_parent);
+        w.f32s(&j.ref_child);
+        w.f32(j.swing);
+        w.f32(j.twist);
     }
 }
 
-fn get_ragdoll(r: &mut BinReader<'_>) -> Result<Ragdoll, GeraError> {
-    let n = r.len(32)?;
-    let mut g = Ragdoll {
-        positions: Vec::with_capacity(n),
-        velocities: Vec::with_capacity(n),
-        radii: Vec::with_capacity(n),
-        inv_masses: Vec::with_capacity(n),
+fn get_ragdoll(r: &mut BinReader<'_>) -> Result<RigidRagdoll, GeraError> {
+    let n = r.len(68)?;
+    let mut g = RigidRagdoll {
+        bones: Vec::with_capacity(n),
         joints: Vec::new(),
     };
     for _ in 0..n {
-        g.positions.push(r.f32s()?);
-        g.velocities.push(r.f32s()?);
-        g.radii.push(r.f32()?);
-        g.inv_masses.push(r.f32()?);
+        g.bones.push(RagdollBone {
+            position: r.f32s()?,
+            rotation: r.f32s()?,
+            velocity: r.f32s()?,
+            angular_velocity: r.f32s()?,
+            inv_mass: r.f32()?,
+            inv_inertia: r.f32()?,
+            radius: r.f32()?,
+        });
     }
-    let nj = r.len(7)?;
+    let nj = r.len(70)?;
     for _ in 0..nj {
-        let a = r.uv()? as usize;
-        let b = r.uv()? as usize;
-        if a >= n || b >= n {
+        let parent = r.uv()? as usize;
+        let child = r.uv()? as usize;
+        if parent >= n || child >= n {
             return Err(err("индекс сустава ragdoll вне диапазона"));
         }
-        let compliance = r.f32()?;
-        let kind = match r.u8()? {
-            0 => JointKind::BallSocket { rest: r.f32()? },
-            1 => JointKind::DistanceRange {
-                min: r.f32()?,
-                max: r.f32()?,
-            },
-            _ => return Err(err("неизвестный тип соединения")),
-        };
-        g.joints.push(Joint {
-            a,
-            b,
-            kind,
-            compliance,
+        g.joints.push(SwingTwistJoint {
+            parent,
+            child,
+            anchor: r.f32s()?,
+            axis_parent: r.f32s()?,
+            axis_child: r.f32s()?,
+            ref_parent: r.f32s()?,
+            ref_child: r.f32s()?,
+            swing: r.f32()?,
+            twist: r.f32()?,
         });
     }
     Ok(g)
@@ -293,6 +296,29 @@ pub struct CharacterRuntime {
     clips: Vec<AnimClip>,
     state: CharacterRuntimeState,
     static_cache: Option<(u64, PhysicsWorld)>,
+    legs: Option<[TwoBoneChain; 2]>,
+    parents: Vec<Option<usize>>,
+    /// Диагностика Этапа 16 (не входит в контрольные точки).
+    pub stats: Phase16Stats,
+}
+
+/// Диагностика IK, ragdoll и толкания (накапливается за прогон).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Phase16Stats {
+    pub ik_solves: u64,
+    /// Максимальная ошибка эффектора IK, м.
+    pub ik_max_error: f32,
+    /// Максимальная коррекция стопы по высоте, м.
+    pub ik_max_offset: f32,
+    pub writeback_frames: u64,
+    /// Максимальное расхождение FK записанной позы с телами ragdoll, м.
+    pub writeback_max_error: f32,
+    pub ragdoll_max_swing_excess: f32,
+    pub ragdoll_max_twist_excess: f32,
+    /// Максимальное расхождение шарниров ragdoll, м.
+    pub ragdoll_max_anchor_error: f32,
+    pub pushes: u64,
+    pub push_impulse: f32,
 }
 
 fn static_world(entities: &[EntityCheckpoint], skip: &[u64]) -> (u64, PhysicsWorld) {
@@ -337,10 +363,13 @@ impl CharacterRuntime {
         Ok(Self {
             config,
             graph,
-            skeleton,
             clips,
             state: CharacterRuntimeState::default(),
             static_cache: None,
+            legs: humanoid_leg_chains(&skeleton),
+            parents: skeleton.parents.iter().map(|&p| usize::try_from(p).ok()).collect(),
+            stats: Phase16Stats::default(),
+            skeleton,
         })
     }
 
@@ -392,21 +421,85 @@ impl CharacterRuntime {
             .map_or("", |s| self.graph.state_name(&s.anim))
     }
 
-    fn ragdoll_from_pose(&self, slot: &CharacterSlot) -> Option<Ragdoll> {
+    fn ragdoll_from_pose(&self, slot: &CharacterSlot) -> Option<RigidRagdoll> {
         let pose = self.graph.evaluate(&self.skeleton, &self.clips, &slot.anim, 60).ok()?;
         let models = compute_model_poses(&self.skeleton, &pose).ok()?;
-        let cfg = &self.config.controller;
-        let base = Vec3::from_array(slot.controller.position) - Vec3::new(0.0, cfg.half_height + cfg.radius, 0.0);
-        let points: Vec<[f32; 3]> = models.iter().map(|m| (base + m.w_axis.truncate()).to_array()).collect();
-        let parents: Vec<Option<usize>> = self
-            .skeleton
-            .parents
-            .iter()
-            .map(|&p| usize::try_from(p).ok())
-            .collect();
-        let mut g = Ragdoll::from_skeleton(&points, &parents, 0.06).ok()?;
+        let base = self.base(slot);
+        let mut pos = Vec::with_capacity(models.len());
+        let mut rot = Vec::with_capacity(models.len());
+        for m in &models {
+            let (_, r, t) = m.to_scale_rotation_translation();
+            pos.push((base + t).to_array());
+            rot.push(r.normalize().to_array());
+        }
+        let rc = &self.config.ragdoll;
+        let mut g = RigidRagdoll::from_pose(&pos, &rot, &self.parents, 0.06, rc.swing_deg, rc.twist_deg).ok()?;
         g.add_velocity(slot.controller.velocity);
         Some(g)
+    }
+
+    fn base(&self, slot: &CharacterSlot) -> Vec3 {
+        let cfg = &self.config.controller;
+        Vec3::from_array(slot.controller.position) - Vec3::new(0.0, cfg.half_height + cfg.radius, 0.0)
+    }
+
+    /// Обратная запись позы: локальные повороты из тел ragdoll, длины костей — из скелета.
+    fn pose_from_ragdoll(&mut self, g: &RigidRagdoll) -> LocalPose {
+        let mut pose = LocalPose::from_bind_pose(&self.skeleton);
+        let lr = g.local_rotations(&self.parents);
+        for (i, q) in lr.iter().enumerate() {
+            pose.rotations[i] = Quat::from_array(*q);
+        }
+        // Смещение ребёнка в системе родителя = точка крепления шарнира.
+        for j in &g.joints {
+            pose.translations[j.child] = Vec3::from_array(j.anchor);
+        }
+        if let Some(b0) = g.bones.first() {
+            // Корень в модельном пространстве = позиция тела корня относительно его же (поза центрирована).
+            pose.translations[0] = Vec3::ZERO;
+            if let Ok(models) = compute_model_poses(&self.skeleton, &pose) {
+                let origin = Vec3::from_array(b0.position);
+                let mut e = 0.0_f32;
+                for (m, b) in models.iter().zip(&g.bones) {
+                    e = e.max((origin + m.w_axis.truncate()).distance(Vec3::from_array(b.position)));
+                }
+                self.stats.writeback_frames += 1;
+                self.stats.writeback_max_error = self.stats.writeback_max_error.max(e);
+            }
+        }
+        let m = g.metrics();
+        self.stats.ragdoll_max_swing_excess = self.stats.ragdoll_max_swing_excess.max(m.max_swing_excess);
+        self.stats.ragdoll_max_twist_excess = self.stats.ragdoll_max_twist_excess.max(m.max_twist_excess);
+        self.stats.ragdoll_max_anchor_error = self.stats.ragdoll_max_anchor_error.max(m.max_anchor_error);
+        pose
+    }
+
+    /// IK ног: луч вниз из каждой стопы на статическую геометрию.
+    fn apply_foot_ik(&mut self, world: &PhysicsWorld, slot: &CharacterSlot, pose: &mut LocalPose) {
+        let Some(legs) = self.legs else { return };
+        if !self.config.foot_ik || !slot.controller.grounded {
+            return;
+        }
+        let base = self.base(slot);
+        for leg in legs {
+            let Ok(foot) = gera_anim::chain_end(&self.skeleton, pose, &leg) else { continue };
+            let wf = base + foot;
+            let Some(hit) = world.raycast(wf + Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.0, -1.0, 0.0), 1.0) else {
+                continue;
+            };
+            let dy = hit.point.y - wf.y;
+            if dy.abs() < 1e-4 || dy.abs() > 0.45 {
+                continue;
+            }
+            let target = foot + Vec3::new(0.0, dy, 0.0);
+            if let Ok(r) = solve_two_bone_ik(&self.skeleton, pose, &leg, target) {
+                self.stats.ik_solves += 1;
+                if !r.clamped {
+                    self.stats.ik_max_error = self.stats.ik_max_error.max(r.error);
+                }
+                self.stats.ik_max_offset = self.stats.ik_max_offset.max(dy.abs());
+            }
+        }
     }
 }
 
@@ -428,9 +521,10 @@ impl AppExtension for CharacterRuntime {
         if self.static_cache.as_ref().is_none_or(|(h, _)| *h != hash) {
             self.static_cache = Some((hash, world));
         }
-        let Some((_, world)) = &self.static_cache else {
+        let Some(cache) = self.static_cache.take() else {
             return;
         };
+        let world = &cache.1;
         let inputs = ctx.active_inputs();
         let by_id: BTreeMap<u64, &EntityCheckpoint> = entities.iter().map(|e| (e.id.0, e)).collect();
         let mut events = Vec::new();
@@ -457,6 +551,49 @@ impl AppExtension for CharacterRuntime {
                     slot.landings += 1;
                     events.push(("character.landed".to_owned(), slot.name.clone()));
                 }
+                if self.config.push_mass > 0.0 {
+                    let mut proxies: Vec<DynamicProxy> = entities
+                        .iter()
+                        .filter(|e| e.dynamic && !skip.contains(&e.id.0))
+                        .map(|e| {
+                            let sc = Vec3::from_array(e.transform.scale).abs();
+                            let min = Vec3::from_array(e.local_aabb.min) * sc;
+                            let max = Vec3::from_array(e.local_aabb.max) * sc;
+                            let half = ((max - min) * 0.5).max(Vec3::splat(1e-3));
+                            let vol = 8.0 * half.x * half.y * half.z;
+                            let mass = e
+                                .components
+                                .get("mass")
+                                .and_then(serde_json::Value::as_f64)
+                                .map_or(vol * 200.0, |m| m as f32);
+                            DynamicProxy {
+                                id: e.id.0,
+                                center: (Vec3::from_array(e.transform.position) + (min + max) * 0.5).to_array(),
+                                half_extents: half.to_array(),
+                                velocity: e.velocity.unwrap_or([0.0; 3]),
+                                mass,
+                            }
+                        })
+                        .collect();
+                    let before = proxies.clone();
+                    let pr = push_dynamic_bodies(&self.config.controller, &mut slot.controller, self.config.push_mass, &mut proxies);
+                    if pr.pushed > 0 {
+                        self.stats.pushes += u64::from(pr.pushed);
+                        self.stats.push_impulse += pr.impulse;
+                        events.push(("character.pushed".to_owned(), slot.name.clone()));
+                        for (p, b) in proxies.iter().zip(&before) {
+                            if p != b
+                                && let Some(e) = by_id.get(&p.id)
+                            {
+                                let mut e = (*e).clone();
+                                let d = Vec3::from_array(p.center) - Vec3::from_array(b.center);
+                                e.transform.position = (Vec3::from_array(e.transform.position) + d).to_array();
+                                e.velocity = Some(p.velocity);
+                                updates.push(e);
+                            }
+                        }
+                    }
+                }
                 if want_ragdoll {
                     slot.ragdoll = self.ragdoll_from_pose(&slot);
                     events.push(("character.ragdoll".to_owned(), slot.name.clone()));
@@ -464,10 +601,10 @@ impl AppExtension for CharacterRuntime {
             } else if let Some(g) = slot.ragdoll.as_mut() {
                 g.step(world, &self.config.ragdoll, dt);
                 slot.ragdoll_ticks += 1;
-                let root = g.positions[0];
+                let root = g.bones[0].position;
                 let cfg = &self.config.controller;
                 slot.controller.position = [root[0], root[1] + cfg.half_height + cfg.radius * 0.5, root[2]];
-                slot.controller.velocity = g.velocities[0];
+                slot.controller.velocity = g.bones[0].velocity;
                 slot.controller.grounded = false;
             }
             let v = slot.controller.velocity;
@@ -476,15 +613,20 @@ impl AppExtension for CharacterRuntime {
             self.graph.set_param(&mut slot.anim, "grounded", if slot.controller.grounded { 1.0 } else { 0.0 });
             self.graph.set_param(&mut slot.anim, "ragdoll", if slot.ragdoll.is_some() { 1.0 } else { 0.0 });
             if self.graph.step(&mut slot.anim).is_ok() {
-                slot.pose_hash = match &slot.ragdoll {
-                    Some(g) => g.state_hash(),
+                let pose = match slot.ragdoll.clone() {
+                    Some(g) => Some(self.pose_from_ragdoll(&g)),
                     None => self
                         .graph
                         .evaluate(&self.skeleton, &self.clips, &slot.anim, clock.fixed_hz)
                         .ok()
-                        .and_then(|p| u64::from_str_radix(&pose_hash(&p), 16).ok())
-                        .unwrap_or(0),
+                        .map(|mut p| {
+                            self.apply_foot_ik(world, &slot, &mut p);
+                            p
+                        }),
                 };
+                slot.pose_hash = pose
+                    .and_then(|p| u64::from_str_radix(&pose_hash(&p), 16).ok())
+                    .unwrap_or(0);
             }
             if let Some(e) = by_id.get(&slot.entity) {
                 let mut e = (*e).clone();
@@ -504,6 +646,7 @@ impl AppExtension for CharacterRuntime {
                 payload: Some(serde_json::json!({ "entity": who })),
             });
         }
+        self.static_cache = Some(cache);
         self.state.ticks += 1;
     }
 

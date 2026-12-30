@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
 use crate::cluster_cull::{
-    CullComparison, CullInput, CullResult, CullState, DepthPyramid, MAX_PYRAMID_LEVELS,
+    CullCandidate, CullComparison, CullInput, CullResult, CullState, DepthPyramid, MAX_PYRAMID_LEVELS,
     cull_clusters_cpu, cull_view_proj, pyramid_layout,
 };
 use crate::error::RenderError;
@@ -37,6 +37,10 @@ use crate::virtual_geometry::{
     VgInstance, select_lod,
 };
 use crate::visbuffer::{ClusterVisRaster, unpack_cluster_vis_id};
+
+pub mod lod;
+
+pub use lod::{GpuLodCheck, GpuLodData, LodHierarchy, LodReference};
 
 pub const GPU_CULL_WGSL: &str = include_str!("shaders/gpu_cull.wgsl");
 pub const HIZ_BUILD_WGSL: &str = include_str!("shaders/hiz_build.wgsl");
@@ -334,6 +338,9 @@ pub struct GpuFrameReport {
     /// Запросы страниц, полученные асинхронно (из предыдущего кадра) или при проверке.
     pub feedback_requests: Vec<PageRequest>,
     pub validation: Option<GpuFrameValidation>,
+    /// Проверка GPU-выбора LOD (Этап 16), если он включён и кадр проверяется.
+    #[serde(default)]
+    pub lod: Option<GpuLodCheck>,
 }
 
 /// Устройство и конвейеры GPU-driven кадра.
@@ -553,6 +560,11 @@ fn words(bytes: &[u8]) -> Vec<u32> {
 
 struct InputBuffers {
     n: usize,
+    candidates: wgpu::Buffer,
+    draws: wgpu::Buffer,
+    fb_cands: wgpu::Buffer,
+    positions: wgpu::Buffer,
+    indices: wgpu::Buffer,
     work: wgpu::Buffer,
     feedback: wgpu::Buffer,
     feedback_staging: wgpu::Buffer,
@@ -584,6 +596,7 @@ pub struct GpuDrivenScene {
     prev_valid: bool,
     pending_feedback: Option<mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
     last_vis: Option<Vec<u32>>,
+    lod: Option<lod::GpuLodStage>,
 }
 
 impl GpuDrivenScene {
@@ -710,6 +723,7 @@ impl GpuDrivenScene {
             prev_valid: false,
             pending_feedback: None,
             last_vis: None,
+            lod: None,
         })
     }
 
@@ -724,18 +738,19 @@ impl GpuDrivenScene {
 
     /// Заменить кандидатов кадра. Hi-Z прошлого кадра сохраняется.
     pub fn set_input(&mut self, r: &GpuDrivenRenderer, input: GpuDrivenInput) -> Result<(), RenderError> {
+        self.lod = None;
         let n = input.candidates();
         if input.draws.len() != n || input.feedback.len() != n {
             return Err(invalid("размеры буферов кадра не совпадают"));
         }
         let models: Vec<[[f32; 4]; 4]> = input.cull.models.iter().map(Mat4::to_cols_array_2d).collect();
         let none = wgpu::BufferUsages::empty();
-        let candidates = r.storage("gera-gd-candidates", bytemuck::cast_slice(&input.cull.candidates), none)?;
+        let candidates = r.storage("gera-gd-candidates", bytemuck::cast_slice(&input.cull.candidates), wgpu::BufferUsages::COPY_SRC)?;
         let instances = r.storage("gera-gd-instances", bytemuck::cast_slice(&models), none)?;
-        let fb_cands = r.storage("gera-gd-feedback-candidates", bytemuck::cast_slice(&input.feedback), none)?;
-        let draws = r.storage("gera-gd-draws", bytemuck::cast_slice(&input.draws), none)?;
-        let positions = r.storage("gera-gd-positions", bytemuck::cast_slice(&input.positions), none)?;
-        let indices = r.storage("gera-gd-indices", bytemuck::cast_slice(&input.indices), none)?;
+        let fb_cands = r.storage("gera-gd-feedback-candidates", bytemuck::cast_slice(&input.feedback), wgpu::BufferUsages::COPY_SRC)?;
+        let draws = r.storage("gera-gd-draws", bytemuck::cast_slice(&input.draws), wgpu::BufferUsages::COPY_SRC)?;
+        let positions = r.storage("gera-gd-positions", bytemuck::cast_slice(&input.positions), wgpu::BufferUsages::COPY_DST)?;
+        let indices = r.storage("gera-gd-indices", bytemuck::cast_slice(&input.indices), wgpu::BufferUsages::COPY_DST)?;
         let work = r.storage(
             "gera-gd-work",
             bytemuck::cast_slice(&vec![0u32; HEADER + 4 * n.max(1)]),
@@ -806,6 +821,11 @@ impl GpuDrivenScene {
             input,
             InputBuffers {
                 n,
+                candidates: candidates.clone(),
+                draws: draws.clone(),
+                fb_cands: fb_cands.clone(),
+                positions: positions.clone(),
+                indices: indices.clone(),
                 work,
                 feedback,
                 feedback_staging,
@@ -817,6 +837,102 @@ impl GpuDrivenScene {
             },
         ));
         Ok(())
+    }
+
+    /// Включить GPU-выбор LOD-разреза (Этап 16): кандидаты больше не готовит CPU.
+    ///
+    /// Пул геометрии на GPU: закреплённые страницы (корни) + gpu_page_slots слотов фиксированного
+    /// размера для потоковых страниц. Страницы попадают в слоты через [Self::sync_gpu_lod_pages].
+    pub fn set_gpu_lod(
+        &mut self,
+        r: &GpuDrivenRenderer,
+        assets: &[ClusterDag],
+        instances: &[VgInstance],
+        gpu_page_slots: usize,
+    ) -> Result<(), RenderError> {
+        let mut pool = lod::PagePool::new(assets, gpu_page_slots)?;
+        let mut positions = Vec::new();
+        let mut indices = Vec::new();
+        let mut table: Vec<Vec<(u32, u32)>> = assets.iter().map(|d| vec![(0u32, 0u32); d.clusters.len()]).collect();
+        let mut unique = 0usize;
+        for (a, dag) in assets.iter().enumerate() {
+            for (p, info) in dag.pages.iter().enumerate() {
+                if !info.pinned {
+                    continue;
+                }
+                for g in dag.load_page(p)? {
+                    let e = table[a]
+                        .get_mut(g.cluster)
+                        .ok_or_else(|| invalid("кластер страницы вне диапазона"))?;
+                    *e = (positions.len() as u32, indices.len() as u32);
+                    positions.extend(g.vertices.iter().map(|v| [v.position[0], v.position[1], v.position[2], 1.0]));
+                    indices.extend_from_slice(&g.indices);
+                    unique += 1;
+                }
+            }
+        }
+        pool.pinned_vertices = positions.len();
+        pool.pinned_indices = indices.len();
+        positions.resize(pool.pinned_vertices + pool.slots * pool.vertex_cap, [0.0; 4]);
+        indices.resize(pool.pinned_indices + pool.slots * pool.index_cap, 0);
+        let slots = PageSlots::new(assets);
+        let mut data = GpuLodData::build(assets, instances, &table, &slots)?;
+        data.pool = pool;
+        data.set_residency(&|_, _| false);
+        let cap = data.capacity;
+        let input = GpuDrivenInput {
+            cull: CullInput {
+                candidates: vec![CullCandidate { bounds: [0.0; 4], meta: [0; 4] }; cap],
+                models: data.models.clone(),
+            },
+            draws: vec![ClusterDraw { vertex_offset: 0, index_offset: 0, triangle_count: 0, instance: 0 }; cap],
+            positions,
+            indices,
+            feedback: vec![FeedbackCandidate { bounds: [0.0; 4], info: [NO_PAGE_SLOT, 0, 0, 0] }; cap],
+            slots,
+            unique_clusters: unique,
+        };
+        self.set_input(r, input)?;
+        let Some((_, bufs)) = &self.input else {
+            return Err(invalid("GPU-LOD: вход кадра не создан"));
+        };
+        let stage = lod::GpuLodStage::new(r, data, &bufs.candidates, &bufs.draws, &bufs.fb_cands)?;
+        self.lod = Some(stage);
+        Ok(())
+    }
+
+    /// Синхронизировать слоты GPU-пула с резидентными страницами CPU-стримера:
+    /// выгруженные страницы освобождают слоты, новые загружаются (fetch) в свободные слоты.
+    /// Затем пересчитываются флаги групп. Кандидаты по-прежнему выбирает GPU.
+    pub fn sync_gpu_lod_pages(
+        &mut self,
+        r: &GpuDrivenRenderer,
+        resident: &dyn Fn(usize, usize) -> bool,
+        fetch: &mut dyn FnMut(usize, usize) -> Result<Vec<crate::virtual_geometry::ClusterGeometry>, RenderError>,
+    ) -> Result<lod::PageSyncStats, RenderError> {
+        let (Some(lod), Some((_, bufs))) = (&mut self.lod, &self.input) else {
+            return Err(invalid("GPU-LOD не включён"));
+        };
+        let st = lod.sync_pages(r, &bufs.positions, &bufs.indices, resident, fetch)?;
+        Ok(st)
+    }
+    /// Обновить резидентность страниц для GPU-LOD (только флаги групп, без кандидатов).
+    pub fn update_gpu_lod_residency(
+        &mut self,
+        r: &GpuDrivenRenderer,
+        page_resident: &dyn Fn(usize, usize) -> bool,
+    ) -> Result<usize, RenderError> {
+        let Some(lod) = &mut self.lod else {
+            return Err(invalid("GPU-LOD не включён"));
+        };
+        let pool = lod.data.pool.clone();
+        lod.data.set_residency(&|a, p| page_resident(a, p) && pool.has_slot(a, p));
+        lod.upload_residency(r);
+        Ok(lod.data.resident_groups())
+    }
+
+    pub fn gpu_lod(&self) -> Option<&GpuLodData> {
+        self.lod.as_ref().map(|l| &l.data)
     }
 
     /// Забыть Hi-Z прошлого кадра (например, после резкой смены камеры).
@@ -900,6 +1016,17 @@ impl GpuDrivenScene {
             return Err(invalid("разрешение вида не совпадает с целями кадра"));
         }
         let vp = cull_view_proj(view)?;
+        // CPU-эталон GPU-LOD нужен только в режиме проверки: в рабочем кадре CPU не готовит кандидатов.
+        let mut lod_ref = None;
+        if options.validate
+            && let (Some(lod), Some((input, _))) = (&self.lod, &mut self.input)
+        {
+            let rf = lod.data.reference(view);
+            input.cull.candidates.clone_from(&rf.candidates);
+            input.draws.clone_from(&rf.draws);
+            input.feedback.clone_from(&rf.feedback);
+            lod_ref = Some(rf);
+        }
         let Some((input, bufs)) = &self.input else {
             return Err(invalid("кадр не содержит кандидатов: вызовите set_input"));
         };
@@ -979,6 +1106,9 @@ impl GpuDrivenScene {
             encoder.copy_buffer_to_buffer(&self.hiz, 0, &b, 0, hiz_bytes);
             b
         });
+        if let Some(lod) = &self.lod {
+            lod.encode(r, &mut encoder, view);
+        }
         encoder.clear_buffer(&bufs.feedback, 0, None);
         let groups = (n as u32).div_ceil(64).clamp(1, 65535);
         {
@@ -1031,7 +1161,27 @@ impl GpuDrivenScene {
         ]
         .map(str::to_owned)
         .to_vec();
+        if let Some(lod) = &self.lod {
+            let mut v = lod.pass_names();
+            v.append(&mut report.passes);
+            report.passes = v;
+        }
 
+        let mut lod_checks = None;
+        if options.validate
+            && let Some(lod) = &self.lod
+        {
+            let cap = lod.data.capacity.max(1) as u64;
+            let cb = staging("gera-gd-lod-cands", cap * 32);
+            encoder.copy_buffer_to_buffer(&bufs.candidates, 0, &cb, 0, cap * 32);
+            let db = staging("gera-gd-lod-draws", cap * 16);
+            encoder.copy_buffer_to_buffer(&bufs.draws, 0, &db, 0, cap * 16);
+            let fbb = staging("gera-gd-lod-fb", cap * 32);
+            encoder.copy_buffer_to_buffer(&bufs.fb_cands, 0, &fbb, 0, cap * 32);
+            let wb = staging("gera-gd-lod-work", 64);
+            encoder.copy_buffer_to_buffer(&lod.work, 0, &wb, 0, 64);
+            lod_checks = Some((cb, db, fbb, wb));
+        }
         let mut checks = None;
         if options.validate {
             let final_depth = self.copy_depth(r, &mut encoder, "gera-gd-final-depth");
@@ -1193,6 +1343,17 @@ impl GpuDrivenScene {
             );
             report.readback_bytes += bytes;
             self.last_vis = Some(vis_ids);
+        }
+        if let (Some((cb, db, fbb, wb)), Some(rf), Some(lod)) = (lod_checks, lod_ref, &self.lod) {
+            let mut bytes = 0u64;
+            let mut rd = |b: &wgpu::Buffer| -> Result<Vec<u32>, RenderError> {
+                let v = r.read(b)?;
+                bytes += v.len() as u64;
+                Ok(words(&v))
+            };
+            let (c, d, f, w) = (rd(&cb)?, rd(&db)?, rd(&fbb)?, rd(&wb)?);
+            report.lod = Some(lod.data.compare(&rf, &c, &d, &f, &w));
+            report.readback_bytes += bytes;
         }
         self.prev_valid = true;
         self.frame += 1;

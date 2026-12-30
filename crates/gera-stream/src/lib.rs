@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use gera_math::{DVec3, Vec3, WorldPos};
 use serde::{Deserialize, Serialize};
 
+pub mod tiles;
+pub use tiles::{PrecisionReport, TileConfig, TileInstance, TileTick, WorldTiles};
+
 /// Discrete 3D chunk coordinate in world chunk space.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ChunkCoord {

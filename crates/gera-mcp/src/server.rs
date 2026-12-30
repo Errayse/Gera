@@ -250,6 +250,9 @@ impl McpServer {
             name @ ("gera_gpu_frame" | "gera_character" | "gera_replay" | "gera_late_join") => {
                 crate::phase15::call(name, args)
             }
+            name @ ("gera_gpu_lod" | "gera_open_world" | "gera_ragdoll" | "gera_net_character") => {
+                crate::phase16::call(name, args)
+            }
             other => {
                 return JsonRpcResponse::err(
                     id,

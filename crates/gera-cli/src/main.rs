@@ -2,9 +2,11 @@ mod bench;
 mod bench13;
 mod bench14;
 mod bench15;
+mod bench16;
 mod phase13;
 mod phase14;
 mod phase15;
+mod phase16;
 mod spec_docs;
 
 use std::fs;
@@ -308,6 +310,14 @@ enum Command {
     Replay(phase15::ReplayCli),
     /// Поздний вход клиента в единый rollback по UDP loopback (GLJ1 + GFR1/GNK1)
     LateJoin(phase15::LateJoinCli),
+    /// GPU-выбор LOD-среза без CPU-списка кандидатов, сверка с CPU-эталоном
+    GpuLod(phase16::GpuLodCli),
+    /// Открытый мир: тайлы с Floating Origin, сжатые страницы .gpk с диска по GPU-обратной связи
+    OpenWorld(phase16::OpenWorldCli),
+    /// Ragdoll с пределами swing/twist, запись позы, IK стоп, толкание тел
+    Ragdoll(phase16::RagdollCli),
+    /// Два сетевых персонажа по сети с потерями: шифрование, задержка ввода, интерполяция, ресинк
+    NetCharacter(phase16::NetCharacterCli),
     /// Run the AI-native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
     Mcp,
     /// Export Draft 2020-12 JSON Schemas (project, scene, test) to a directory
@@ -356,6 +366,9 @@ enum Command {
         /// Только бенчмарки Этапа 15: GPU-driven кадр, персонаж, GCP1/GRP1, поздний вход (section phase15)
         #[arg(long)]
         phase15: bool,
+        /// Только бенчмарки Этапа 16: GPU-LOD, открытый мир, ragdoll/IK, сетевой персонаж, шифрование (section phase16)
+        #[arg(long)]
+        phase16: bool,
     },
 }
 
@@ -529,6 +542,10 @@ fn main() -> ExitCode {
         Command::Character(a) => phase15::run_character(a),
         Command::Replay(a) => phase15::run_replay(a),
         Command::LateJoin(a) => phase15::run_late_join(a),
+        Command::GpuLod(a) => phase16::run_gpu_lod(a),
+        Command::OpenWorld(a) => phase16::run_open_world(a),
+        Command::Ragdoll(a) => phase16::run_ragdoll(a),
+        Command::NetCharacter(a) => phase16::run_net_character(a),
         Command::SchemaExport { out_dir } => run_schema_export(&out_dir),
         Command::Nav {
             gpk,
@@ -565,8 +582,11 @@ fn main() -> ExitCode {
             virtual_geometry,
             unified,
             phase15,
+            phase16,
         } => {
-            if phase15 {
+            if phase16 {
+                run_bench13(crate::bench16::run())
+            } else if phase15 {
                 run_bench13(crate::bench15::run())
             } else if unified {
                 run_bench13(crate::bench14::run())
@@ -1241,8 +1261,12 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         ("anim-graph.schema.json", serde_json::to_string_pretty(&gera_anim::AnimGraphSpec::json_schema())),
         ("gpu-frame.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::phase15::GpuFrameArgs>())),
         ("late-join.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_net::session::LateJoinReport>())),
+        ("gpu-lod.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::phase16::GpuLodArgs>())),
+        ("open-world.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_test::phase16::OpenWorldArgs>())),
+        ("net-character.schema.json", serde_json::to_string_pretty(&phase14::schema::<gera_net::net_character::NetCharacterReport>())),
     ];
 
+    let count = entries.len();
     for (filename, schema) in entries {
         let dest = out_dir.join(filename);
         match schema {
@@ -1259,7 +1283,7 @@ fn run_schema_export(out_dir: &Path) -> ExitCode {
         }
     }
 
-    println!("Exported 15 JSON schemas to {}", out_dir.display());
+    println!("Exported {count} JSON schemas to {}", out_dir.display());
     ExitCode::SUCCESS
 }
 

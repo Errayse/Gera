@@ -436,5 +436,25 @@ pub fn list_tool_descriptors() -> Vec<McpToolDescriptor> {
             description: "Поздний вход клиента в единый rollback по UDP loopback: снимок GLJ1 фрагментами GFR1 с запросом пропусков GNK1, ввод GIN1, подтверждения GRB1; итоговые хэши клиентов и сервера.".to_owned(),
             input_schema: to_schema_value::<gera_test::phase15::LateJoinArgs>(),
         },
+        McpToolDescriptor {
+            name: "gera_gpu_lod".to_owned(),
+            description: "GPU-выбор LOD-среза DAG кластеров без CPU-списка кандидатов: многопроходный обход BVH групп косвенными диспетчами, резидентность страниц из GPU-пула слотов; сверка с CPU-эталоном бит-в-бит (несовпадения, нарушения среза).".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase16::GpuLodArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_open_world".to_owned(),
+            description: "Открытый мир: тайлы с Floating Origin на координатах ~1e7 м, сжатые страницы DAG в .gpk на диске, потоковая загрузка по GPU-обратной связи в пределах бюджета памяти, GPU-выбор LOD; точность, байты с диска, степень сжатия.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase16::OpenWorldArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_ragdoll".to_owned(),
+            description: "Ragdoll из твёрдых тел (XPBD) с пределами swing/twist и записью позы в скелет, IK стоп, толкание динамических тел контроллером; метрики ошибок шарниров и пределов.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase16::RagdollArgs>(),
+        },
+        McpToolDescriptor {
+            name: "gera_net_character".to_owned(),
+            description: "Два сетевых персонажа по сети с потерями: рукопожатие PSK и ChaCha20-Poly1305, согласование задержки ввода по RTT, интерполяция удалённых персонажей, ресинк GLJ1 после намеренной рассинхронизации; итоговые хэши клиентов и сервера.".to_owned(),
+            input_schema: to_schema_value::<gera_test::phase16::NetCharacterArgs>(),
+        },
     ]
 }

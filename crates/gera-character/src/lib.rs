@@ -3,7 +3,8 @@
 //! - Кинематический контроллер-капсула `gera_physics::step_character` (скольжение,
 //!   уклоны, ступени, прилипание к земле, прыжок) против статических сущностей сцены.
 //! - Анимационный граф `gera_anim::AnimGraph` (idle ↔ locomotion-blend ↔ jump ↔ ragdoll).
-//! - XPBD-ragdoll `gera_physics::Ragdoll`, инициализируемый из текущей позы скелета.
+//! - Ragdoll на твёрдых телах XPBD со swing/twist-лимитами (`gera_physics::RigidRagdoll`, Этап 16),
+//!   инициализируемый из позы скелета, с обратной записью позы; IK ног; толкание динамических тел.
 //! - Расширение `AppExtension`: состояние входит в `WorldCheckpoint`, бинарную точку
 //!   `GCP1`, хэш единого состояния и сетевой rollback GRB1.
 
@@ -12,6 +13,7 @@ pub mod scenario;
 
 pub use runtime::{
     CharacterRuntime, CharacterRuntimeConfig, CharacterRuntimeState, CharacterSlot, CharacterSpec,
+    Phase16Stats,
     decode_state, encode_state,
 };
 pub use scenario::{

@@ -19,6 +19,8 @@ pub const NACK_MAGIC: &[u8; 4] = b"GNK1";
 pub const INPUT_MAGIC: &[u8; 4] = b"GIN1";
 /// Полезная нагрузка фрагмента: с заголовком помещается в типичный MTU 1280 байт.
 pub const DEFAULT_FRAGMENT_PAYLOAD: usize = 1100;
+/// Предел запросов GNK1 на одну незавершённую сборку.
+pub const MAX_NACKS: u16 = 48;
 const MAX_FRAGMENTS: usize = 4096;
 
 fn bad(s: impl Into<String>) -> NetError {
@@ -147,6 +149,8 @@ pub struct FragmentStats {
 
 struct Partial {
     count: u16,
+    /// Сколько раз уже запрашивались пропуски (после MAX_NACKS сборка бросается).
+    nacked: u16,
     parts: BTreeMap<u16, Vec<u8>>,
 }
 
@@ -161,6 +165,7 @@ pub struct FragmentingTransport<T: NetTransport> {
     partial: BTreeMap<(PeerId, u32), Partial>,
     drop_once: BTreeSet<u16>,
     stats: FragmentStats,
+    nack_interval: u16,
 }
 
 impl<T: NetTransport> FragmentingTransport<T> {
@@ -173,7 +178,14 @@ impl<T: NetTransport> FragmentingTransport<T> {
             partial: BTreeMap::new(),
             drop_once: BTreeSet::new(),
             stats: FragmentStats::default(),
+            nack_interval: 1,
         }
+    }
+
+    /// Запрашивать пропуски сборки раз в `n` вызовов request_missing (по умолчанию 1 — каждый
+    /// вызов). Для сети с задержкой разумно n ≈ RTT в тиках, чтобы не дублировать досылку.
+    pub fn set_nack_interval(&mut self, n: u16) {
+        self.nack_interval = n.clamp(1, 64);
     }
     pub fn inner(&self) -> &T {
         &self.inner
@@ -198,7 +210,18 @@ impl<T: NetTransport> FragmentingTransport<T> {
     /// Незавершённые сборки: отправить GNK1 с недостающими индексами.
     pub fn request_missing(&mut self) -> Result<usize, NetError> {
         let mut out = Vec::new();
+        // Сборки, которые не завершились за MAX_NACKS запросов (отправитель уже вытеснил их
+        // из кэша), бросаются — иначе GNK1 шёл бы каждый тик бесконечно.
+        let every = self.nack_interval;
+        let limit = MAX_NACKS.saturating_mul(every);
+        self.partial.retain(|_, p| p.nacked < limit);
+        for p in self.partial.values_mut() {
+            p.nacked += 1;
+        }
         for ((peer, id), p) in &self.partial {
+            if !p.nacked.is_multiple_of(every) {
+                continue;
+            }
             let missing: Vec<u16> = (0..p.count).filter(|i| !p.parts.contains_key(i)).collect();
             if !missing.is_empty() {
                 out.push((*peer, *id, missing));
@@ -217,6 +240,10 @@ impl<T: NetTransport> FragmentingTransport<T> {
             self.raw_send(peer, w.0)?;
         }
         Ok(n)
+    }
+
+    fn sent_bytes(&self) -> usize {
+        self.sent.iter().map(|(_, _, f)| f.iter().map(Vec::len).sum::<usize>()).sum()
     }
 
     pub fn pending_transfers(&self) -> usize {
@@ -256,9 +283,15 @@ impl<T: NetTransport> FragmentingTransport<T> {
         self.stats.fragments_received += 1;
         // Старые незавершённые сборки (потерянные избыточные пакеты) отбрасываются.
         self.partial
-            .retain(|(p, i), _| *p != from || id.wrapping_sub(*i) < 64 || *i == id);
+            .retain(|(p, i), _| {
+                // Удаляются только сборки, которые СТАРШЕ входящей на ≥ 64 сообщения; повторный
+                // фрагмент старого сообщения не должен стирать более новые сборки (Этап 16).
+                let age = id.wrapping_sub(*i);
+                *p != from || !(64..=u32::MAX / 2).contains(&age)
+            });
         let entry = self.partial.entry((from, id)).or_insert(Partial {
             count,
+            nacked: 0,
             parts: BTreeMap::new(),
         });
         if entry.count != count {
@@ -312,7 +345,9 @@ impl<T: NetTransport> NetTransport for FragmentingTransport<T> {
         }
         self.drop_once.clear();
         self.sent.push_back((to, id, frags));
-        while self.sent.len() > 16 {
+        // Кэш повторной отправки: до 64 сообщений и не более 4 МБ (Этап 16: снимки ресинка
+        // ~50 КБ не должны вытесняться потоком фрагментированных GRB1).
+        while self.sent.len() > 64 || (self.sent.len() > 1 && self.sent_bytes() > 4 << 20) {
             self.sent.pop_front();
         }
         Ok(())

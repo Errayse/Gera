@@ -371,3 +371,85 @@ pub fn step_character(
     state.velocity = m.vel.to_array();
     rep
 }
+
+
+/// Динамическое тело, с которым взаимодействует контроллер (AABB).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DynamicProxy {
+    pub id: u64,
+    pub center: [f32; 3],
+    pub half_extents: [f32; 3],
+    pub velocity: [f32; 3],
+    pub mass: f32,
+}
+
+/// Итог взаимодействия контроллера с динамическими телами за тик.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct PushReport {
+    pub pushed: u32,
+    /// Суммарный импульс, переданный телам, Н·с.
+    pub impulse: f32,
+}
+
+/// Толкание динамических тел капсулой (Этап 16): раздвижение по обратным массам
+/// и неупругий обмен импульсом вдоль нормали контакта. Персонаж меняется только по XZ,
+/// чтобы не ломать опору; тела получают полную поправку.
+pub fn push_dynamic_bodies(
+    cfg: &CharacterConfig,
+    state: &mut CharacterState,
+    character_mass: f32,
+    bodies: &mut [DynamicProxy],
+) -> PushReport {
+    let mut rep = PushReport::default();
+    let mc = character_mass.max(1e-3);
+    let shape = ColliderShape::Capsule {
+        radius: cfg.radius,
+        half_height: cfg.half_height,
+    };
+    for b in bodies.iter_mut() {
+        if b.mass.is_nan() || b.mass <= 0.0 {
+            continue;
+        }
+        let mut pc = Vec3::from_array(state.position);
+        let mut pb = Vec3::from_array(b.center);
+        let Some((normal, pen, _)) = collide_shapes(
+            shape,
+            pc,
+            Quat::IDENTITY,
+            ColliderShape::Aabb {
+                half_extents: Vec3::from_array(b.half_extents),
+            },
+            pb,
+            Quat::IDENTITY,
+        ) else {
+            continue;
+        };
+        if pen.is_nan() || pen <= 0.0 || !normal.is_finite() {
+            continue;
+        }
+        // Горизонтальная нормаль: толкаем вбок, не подбрасываем.
+        let n = Vec3::new(normal.x, 0.0, normal.z).normalize_or_zero();
+        if n == Vec3::ZERO {
+            continue;
+        }
+        let mb = b.mass;
+        let (kc, kb) = (mb / (mc + mb), mc / (mc + mb));
+        pb += n * pen * kb;
+        pc -= n * pen * kc;
+        let mut vc = Vec3::from_array(state.velocity);
+        let mut vb = Vec3::from_array(b.velocity);
+        let rel = (vc - vb).dot(n);
+        if rel > 0.0 {
+            let j = rel * mc * mb / (mc + mb);
+            vb += n * (j / mb);
+            vc -= n * (j / mc);
+            rep.impulse += j;
+        }
+        state.position = [pc.x, state.position[1], pc.z];
+        state.velocity = [vc.x, state.velocity[1], vc.z];
+        b.center = pb.to_array();
+        b.velocity = vb.to_array();
+        rep.pushed += 1;
+    }
+    rep
+}

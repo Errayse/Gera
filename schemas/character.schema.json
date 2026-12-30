@@ -428,6 +428,11 @@
           },
           "description": "Параметры капсулы: radius, half_height, max_slope_deg, step_height, snap_distance,\nmove_speed, jump_speed, air_control, gravity, max_iterations."
         },
+        "foot_ik": {
+          "default": true,
+          "description": "IK ног по лучу вниз на статическую геометрию (Этап 16).",
+          "type": "boolean"
+        },
         "graph": {
           "anyOf": [
             {
@@ -440,6 +445,12 @@
           "default": null,
           "description": "Анимационный граф; по умолчанию `default_character_graph()`."
         },
+        "push_mass": {
+          "default": 80.0,
+          "description": "Масса персонажа для толкания динамических тел, кг (0 — не толкать).",
+          "format": "float",
+          "type": "number"
+        },
         "ragdoll": {
           "default": {
             "damping": 0.019999999552965164,
@@ -449,7 +460,9 @@
               -9.8100004196167,
               0.0
             ],
-            "substeps": 8
+            "substeps": 8,
+            "swing_deg": 50.0,
+            "twist_deg": 30.0
           },
           "description": "Параметры ragdoll: substeps, gravity, friction, damping."
         }
@@ -774,6 +787,11 @@
           "minItems": 3,
           "type": "array"
         },
+        "dynamic": {
+          "default": false,
+          "description": "Динамическое тело (персонаж может его толкать, Этап 16).",
+          "type": "boolean"
+        },
         "half_extents": {
           "items": {
             "format": "float",
@@ -782,6 +800,15 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "mass": {
+          "default": null,
+          "description": "Масса динамического тела, кг (по умолчанию — объём × 200 кг/м³).",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "name": {
           "type": "string"
@@ -1660,7 +1687,9 @@
           "snap_distance": 0.25,
           "step_height": 0.3199999928474426
         },
+        "foot_ik": true,
         "graph": null,
+        "push_mass": 80.0,
         "ragdoll": {
           "damping": 0.019999999552965164,
           "friction": 0.6000000238418579,
@@ -1669,7 +1698,9 @@
             -9.8100004196167,
             0.0
           ],
-          "substeps": 8
+          "substeps": 8,
+          "swing_deg": 50.0,
+          "twist_deg": 30.0
         }
       }
     },
